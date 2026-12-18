@@ -73,16 +73,13 @@
         { "action": "external_directory", "resource": "*", "effect": "ask" },
         { "action": "webfetch", "resource": "*", "effect": "ask" },
         { "action": "shell", "resource": "*", "effect": "ask" },
-        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git status --short", "effect": "allow" },
         { "action": "shell", "resource": "git rev-parse HEAD", "effect": "allow" },
         { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
         { "action": "shell", "resource": "git diff --check", "effect": "allow" },
         { "action": "shell", "resource": "git diff --cached --check", "effect": "allow" },
         { "action": "shell", "resource": "git diff --cached", "effect": "allow" },
         { "action": "shell", "resource": "git diff", "effect": "allow" },
-        { "action": "shell", "resource": "git add -- *", "effect": "allow" },
-        { "action": "shell", "resource": "git commit -m *", "effect": "allow" },
-        { "action": "shell", "resource": "git switch -c *", "effect": "allow" },
         { "action": "shell", "resource": "git fetch origin", "effect": "allow" },
         { "action": "shell", "resource": "git ls-files", "effect": "allow" },
         { "action": "shell", "resource": "opencode --version", "effect": "allow" }
@@ -103,8 +100,9 @@
       "description": "Review the full committed change and callers in a fresh session with ponytail-review. Return a verdict for the exact SHA per AGENTS.md. Read only.",
       "permissions": [
         { "action": "skill", "resource": "ponytail-review", "effect": "allow" },
-        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv ????????????????????????????????????????..HEAD --", "effect": "allow" },
-        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv --stat ????????????????????????????????????????..HEAD --", "effect": "allow" }
+        { "action": "shell", "resource": "git rev-parse main", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv main..HEAD --", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv --stat main..HEAD --", "effect": "allow" }
       ]
     },
     "ux": {

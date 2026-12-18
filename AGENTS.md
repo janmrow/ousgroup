@@ -1,5 +1,9 @@
 # Working agreement
 
+Keep implementation minimal and engineering quality high. Prefer the smallest
+complete solution that preserves correctness, accessibility, maintainability
+and meaningful verification.
+
 Paths are from the repository root. Model IDs and full permission rules live
 only in `opencode.jsonc`. Product facts live in `PRODUCT.md`; do not repeat
 them, install instructions, or skill contents here. Load nothing globally
@@ -36,10 +40,13 @@ permissions: never run a command a local profile does not support.
 - `reviewer` is read-only in a fresh session, using `ponytail-review`. It
   receives the original goal, BASE, candidate, evidence, and constraints,
   with no suggested verdict. It checks `git rev-parse HEAD`,
-  `git status --short`, and
-  `git diff --no-ext-diff --no-textconv <BASE>..HEAD --` with a 40-character
-  BASE SHA substituted, and reviews the whole change: callers, tests,
-  configuration, and documentation. On a truncated diff it uses statistics
+  `git status --short`, and `git rev-parse main`. Only when `main` resolves to
+  the milestone BASE does it review the whole change with
+  `git diff --no-ext-diff --no-textconv main..HEAD --` and
+  `git diff --no-ext-diff --no-textconv --stat main..HEAD --`: callers, tests,
+  configuration, and documentation. If the base differs, it reports the
+  mismatch and requests the correct committed diff from developer, never
+  silently reviewing a different range. On a truncated diff it uses statistics
   and file reads, requesting missing material from developer. It reports
   location, effect, smallest fix, and how to retest, separating blockers from
   suggestions, ending `PASS <SHA>`, `CHANGES REQUESTED <SHA>`, or
