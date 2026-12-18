@@ -1,0 +1,117 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "developer",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "share": "disabled",
+  "providers": {
+    "opencode-go": {
+      "models": {
+        "deepseek-v4.1-flash": {
+          "settings": {
+            "reasoningEffort": "max"
+          }
+        },
+        "muse-ember-1.1": {
+          "settings": {
+            "reasoningEffort": "max"
+          }
+        }
+      }
+    }
+  },
+  "experimental": {
+    "subagent_depth": 1
+  },
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "opencode-go", "effect": "allow" },
+    { "action": "tool.use", "resource": "read:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*auth.json", "effect": "deny" },
+    { "action": "tool.use", "resource": "read:*.pem", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env", "effect": "deny" },
+    { "action": "tool.use", "resource": "edit:*.env.*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--force*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * -f*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * +*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *main", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *main *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--mirror*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--all*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:gh pr merge *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git reset --hard *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git clean *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git diff *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" }
+  ],
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "git status --short", "effect": "allow" },
+    { "action": "shell", "resource": "git rev-parse HEAD", "effect": "allow" }
+  ],
+  "agents": {
+    "build": { "disabled": true },
+    "plan": { "disabled": true },
+    "general": { "disabled": true },
+    "explore": { "disabled": true },
+    "developer": {
+      "mode": "primary",
+      "model": "opencode-go/deepseek-v4.1-flash#max",
+      "description": "Own the milestone, production changes, integration and Git. Load ponytail for code and impeccable-ousgroup for UI. Delegate per AGENTS.md. Verify before reporting.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "allow" },
+        { "action": "grep", "resource": "*", "effect": "allow" },
+        { "action": "question", "resource": "*", "effect": "allow" },
+        { "action": "skill", "resource": "ponytail", "effect": "allow" },
+        { "action": "skill", "resource": "impeccable-ousgroup", "effect": "allow" },
+        { "action": "subagent", "resource": "tester", "effect": "allow" },
+        { "action": "subagent", "resource": "reviewer", "effect": "allow" },
+        { "action": "subagent", "resource": "ux", "effect": "allow" },
+        { "action": "external_directory", "resource": "*", "effect": "ask" },
+        { "action": "webfetch", "resource": "*", "effect": "ask" },
+        { "action": "shell", "resource": "*", "effect": "ask" },
+        { "action": "shell", "resource": "git status --short", "effect": "allow" },
+        { "action": "shell", "resource": "git rev-parse HEAD", "effect": "allow" },
+        { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --check", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --cached --check", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --cached", "effect": "allow" },
+        { "action": "shell", "resource": "git diff", "effect": "allow" },
+        { "action": "shell", "resource": "git fetch origin", "effect": "allow" },
+        { "action": "shell", "resource": "git ls-files", "effect": "allow" },
+        { "action": "shell", "resource": "opencode --version", "effect": "allow" }
+      ]
+    },
+    "tester": {
+      "mode": "subagent",
+      "model": "opencode-go/muse-ember-1.1#max",
+      "description": "Derive risks from the original brief, challenge the test oracle, write only tests/ and report actual evidence for the candidate. Follow AGENTS.md.",
+      "permissions": [
+        { "action": "edit", "resource": "tests/*", "effect": "allow" },
+        { "action": "skill", "resource": "ponytail", "effect": "allow" }
+      ]
+    },
+    "reviewer": {
+      "mode": "subagent",
+      "model": "opencode-go/deepseek-v4.1-flash#max",
+      "description": "Review the full committed change and callers in a fresh session with ponytail-review. Return a verdict for the exact SHA per AGENTS.md. Read only.",
+      "permissions": [
+        { "action": "skill", "resource": "ponytail-review", "effect": "allow" },
+        { "action": "shell", "resource": "git rev-parse main", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv main..HEAD --", "effect": "allow" },
+        { "action": "shell", "resource": "git diff --no-ext-diff --no-textconv --stat main..HEAD --", "effect": "allow" }
+      ]
+    },
+    "ux": {
+      "mode": "subagent",
+      "model": "opencode-go/muse-ember-1.1#max",
+      "description": "Use impeccable-ousgroup to shape the listening experience and assess rendered evidence. Distinguish observed issues from design advice. Read only. Follow AGENTS.md.",
+      "permissions": [
+        { "action": "skill", "resource": "impeccable-ousgroup", "effect": "allow" }
+      ]
+    }
+  }
+}
