@@ -24,29 +24,35 @@ permissions: never run a command a local profile does not support.
   distinguishing a correct implementation from a plausible fault. It may edit
   only `tests/` (including subdirectories), without staging, loading
   `ponytail` when writing tests. It never changes product or configuration
-  and never weakens an assertion to get green. In PR 1 there is no app
-  runner: developer runs test commands and returns the exact command, exit
-  code, relevant output, and SHA to tester. Only in PR 2, once a runner is
-  chosen, may a precise permission plus a matching `check.mjs` control be
-  added separately. Never grant general node, npm, or shell access.
+  and never weakens an assertion to get green. There is no test runner in this
+  repository yet: developer runs test commands and returns the exact command,
+  exit code, relevant output, and SHA to tester. When a runner is chosen, add
+  a precise permission plus a matching `check.mjs` control separately; never
+  grant general node, npm, or shell access. A test runner executes repository
+  code, so its permission is not a system sandbox.
 - `ux` is read-only. For listener-visible changes it loads
   `impeccable-ousgroup`, reads `PRODUCT.md` and needed references, and before
   code gives one direction with measurable criteria. After implementation it
   assesses developer-supplied phone and desktop renders, including states
   relevant to the change; it checks that `19:22` does not read as a time
-  counter and that what is actually playing is recognisable. Separate render
-  observations, test-confirmed behaviour, and hypotheses. Without a render it
-  can judge only code or plan; missing data never passes a visual review.
+  counter and that what is actually playing is recognisable. It inspects
+  project documentation, assets and render files directly with the read and
+  search tools. Separate render observations, test-confirmed behaviour, and
+  hypotheses. Without a render it can judge only code or plan; missing data
+  never passes a visual review.
 - `reviewer` is read-only in a fresh session, using `ponytail-review`. It
   receives the original goal, BASE, candidate, evidence, and constraints,
   with no suggested verdict. It checks `git rev-parse HEAD`,
-  `git status --short`, and `git rev-parse main`. Only when `main` resolves to
-  the milestone BASE does it review the whole change with
-  `git diff --no-ext-diff --no-textconv main..HEAD --` and
-  `git diff --no-ext-diff --no-textconv --stat main..HEAD --`: callers, tests,
-  configuration, and documentation. If the base differs, it reports the
-  mismatch and requests the correct committed diff from developer, never
-  silently reviewing a different range. On a truncated diff it uses statistics
+  `git status --short`, and resolves the exact BASE ref or SHA from the brief
+  with `git rev-parse <BASE>`. When BASE resolves to a commit that is an
+  ancestor of HEAD (`git merge-base --is-ancestor <BASE> HEAD`), it reviews the
+  whole change with `git diff --no-ext-diff --no-textconv <BASE>..HEAD --` and
+  `git diff --no-ext-diff --no-textconv --stat <BASE>..HEAD --`: callers,
+  tests, configuration, and documentation. If BASE does not resolve or is not
+  an ancestor, it reports the mismatch and requests the correct committed BASE
+  and diff from developer, never silently reviewing a different range. It uses
+  the read-only Git history commands and content search allowed in
+  `opencode.jsonc`. On a truncated diff it uses statistics
   and file reads, requesting missing material from developer. It reports
   location, effect, smallest fix, and how to retest, separating blockers from
   suggestions, ending `PASS <SHA>`, `CHANGES REQUESTED <SHA>`, or
@@ -77,7 +83,7 @@ runs experiments that change production code, in a disposable copy. Add no
 mutation framework, coverage thresholds, artificial timing expectations, or
 tests written only for a counter.
 
-Future player test sketch (not implemented in PR 1): the listener plays A,
+Future player test sketch (not implemented yet): the listener plays A,
 then quickly selects B. B starts playing, then A's late `play()` rejection
 arrives. B must stay active, its control must still stop it, and no A error
 may appear. A real rejection for the current B is different and requires a

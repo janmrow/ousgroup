@@ -14,7 +14,7 @@ track count, or track titles are confirmed.
 
 ## Planned
 
-A future static album page (PR 2 MVP) is planned for GitHub Pages under
+A future static album page is planned for GitHub Pages under
 `/ousgroup/`: static HTML and CSS, JavaScript modules, and native audio, reached
 from a link on a phone or computer with no account needed to start listening.
 That work does not exist yet and must not be assumed from this harness.
@@ -30,6 +30,18 @@ From the repository root:
 node .opencode/check.mjs
 opencode
 ```
+
+The local check validates the effective role permissions, hard policies,
+provider restriction, model catalog, and pinned skill paths. Routine local
+inspection, editing, Git inspection and commits, checks and project scripts,
+local development servers, and project media/archive tooling are pre-approved
+in `opencode.jsonc`; external directories, publishing, destructive Git
+operations, protected secret files, and privilege escalation remain
+approval-gated or hard-denied. These rules are guardrails, not an OS sandbox:
+allowed shell commands and content search still run with your user's access.
+OpenCode reloads project configuration and skills live; use `/reload` if an
+open session does not pick up a change, and note that changing `default_agent`
+applies to new sessions.
 
 Starting `opencode` here uses `developer` as the default agent; no plugins,
 home-directory skill copies, or manual agent switching are needed. Try one
