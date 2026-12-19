@@ -106,8 +106,11 @@ for (const [action, resource] of [
   assert.equal(hardPolicy(policies, action, [resource]), 'deny', 'hard policy must deny ' + action + ' ' + resource)
 }
 for (const cmd of [
-  'git push origin main', 'git push --force origin feature', 'git push -f origin feature',
-  'git push origin +feature', 'git push --mirror origin', 'git push --all origin',
+  'git push origin main', 'git push main', 'git push -u origin main',
+  'git push origin main --force', 'git push origin HEAD:main', 'git push origin refs/heads/main',
+  'git push --force origin feature', 'git push -f origin feature', 'git push -uf origin feature',
+  'git push origin -uf feature', 'git push origin +feature', 'git push +feature',
+  'git push --mirror origin', 'git push --all origin',
   'gh pr merge 1', 'git reset --hard HEAD~1', 'git clean -fd',
   'git diff --output=/tmp/probe', 'git log --output=/tmp/probe --oneline',
   'git show --output=/tmp/probe HEAD', 'git diff --ext-diff main..HEAD',
@@ -115,6 +118,11 @@ for (const cmd of [
   'sudo id', 'doas id', 'su -'
 ]) {
   assert.equal(hardPolicy(policies, 'shell', [cmd]), 'deny', 'hard policy must deny ' + cmd)
+}
+for (const cmd of [
+  'git push origin domain', 'git push origin feature/main', 'git push --follow-tags origin feature'
+]) {
+  assert.equal(hardPolicy(policies, 'shell', [cmd]), undefined, 'hard policy must not block ' + cmd)
 }
 
 const visible = output => output.filter(a => !a.hidden)
@@ -146,12 +154,14 @@ for (const { id, mode, model, permissions } of agents) {
   ]) {
     assert.equal(effect(action, resource), 'deny', id + ' must not access protected ' + resource)
   }
+  assert.equal(effect('read', '.env.example'), 'allow', id + ' must read .env.example template')
+  assert.equal(effect('edit', '.env.example') === 'allow', id === 'developer', id + ' .env.example edit')
   if (id === 'developer') {
     assert.equal(effect('external_directory', '/tmp/opencode/probe'), 'ask', 'developer external directory must require approval')
     for (const cmd of [
       'git status', 'git status --short', 'git status --long', 'git diff', 'git diff --check',
       'git diff --cached', 'git diff --stat HEAD', 'git log', 'git log --oneline -5',
-      'git show --stat HEAD', 'git rev-parse HEAD', 'git rev-parse main',
+      'git log --oneline 2>&1', 'git show --stat HEAD', 'git rev-parse HEAD', 'git rev-parse main',
       'git rev-parse 705d2bdf075923cf1e2051a4a3f33f5513ae5303', 'git ls-files',
       'git merge-base main HEAD', 'git rev-list --count main..HEAD', 'git branch --show-current',
       'git remote -v', 'git fetch origin', 'git add -- AGENTS.md', 'git add AGENTS.md',
@@ -168,6 +178,12 @@ for (const { id, mode, model, permissions } of agents) {
     ]) {
       assert.equal(shell(cmd), 'allow', 'developer routine command must be allowed: ' + cmd)
     }
+    for (const cmd of [
+      'git push origin feature', 'git push origin feature/main', 'git push origin domain',
+      'git push --follow-tags origin feature'
+    ]) {
+      assert.equal(shell(cmd), 'ask', 'developer non-main push requires approval: ' + cmd)
+    }
     assert.equal(effect('webfetch', 'https://opencode.ai/docs/permissions/'), 'allow', 'developer public docs fetch must be allowed')
     assert.notEqual(effect('webfetch', 'http://example.com/'), 'allow', 'non-HTTPS fetch must not be auto-allowed')
     assert.equal(shell('git status --short', 'git diff --check', 'git rev-parse HEAD'), 'allow', 'compound allowed subcommands are allowed')
@@ -177,15 +193,20 @@ for (const { id, mode, model, permissions } of agents) {
     for (const cmd of [
       'printf probe', 'touch /tmp/probe', 'rm -rf probe', 'curl https://example.com',
       'python3 -c "print(1)"', 'node -e "process.exit(0)"', 'npm install', 'npm publish', 'npm unpublish',
-      'gh pr create --fill', 'git push origin feature', 'git checkout -- AGENTS.md', 'git branch -D probe',
+      'gh pr create --fill', 'git checkout -- AGENTS.md', 'git branch -D probe',
       'git switch --discard-changes main', 'git status --short > /tmp/probe', 'git log --oneline > probe',
-      'git log --oneline 2>/tmp/probe', 'git log --oneline 2> /tmp/probe', 'git log --oneline < /tmp/probe'
+      'git log --oneline 1>probe', 'git log --oneline 2>probe', 'git log --oneline 0>probe',
+      'git log --oneline 2>>probe', 'git log --oneline 2>/tmp/probe', 'git log --oneline 2> /tmp/probe',
+      'git log --oneline < /tmp/probe', 'git log --oneline 0<probe'
     ]) {
       assert.notEqual(shell(cmd), 'allow', 'developer must not auto-allow: ' + cmd)
     }
     for (const cmd of [
-      'git push origin main', 'git push --force origin feature', 'git push -f origin feature',
-      'git push origin +feature', 'git push --mirror origin', 'git push --all origin',
+      'git push origin main', 'git push main', 'git push -u origin main',
+      'git push origin main --force', 'git push origin HEAD:main', 'git push origin refs/heads/main',
+      'git push --force origin feature', 'git push -f origin feature', 'git push -uf origin feature',
+      'git push origin -uf feature', 'git push origin +feature', 'git push +feature',
+      'git push --mirror origin', 'git push --all origin',
       'gh pr merge 1', 'git reset --hard HEAD~1', 'git clean -fd',
       'git diff --output=/tmp/probe', 'git log --output=/tmp/probe --oneline',
       'git show --output=/tmp/probe HEAD', 'git diff --ext-diff main..HEAD',

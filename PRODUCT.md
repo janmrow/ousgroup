@@ -19,7 +19,7 @@ recognise the release and start listening without an account.
   confirmed before publication.
 - No genre, biography, date, authorship, artwork, track count, or track titles
   are confirmed. No media is confirmed yet.
-- Planned form (PR 2): static HTML, CSS, JavaScript modules and native audio on
+- Planned form: static HTML, CSS, JavaScript modules and native audio on
   GitHub Pages under `/ousgroup/`. Real music and authentic visuals should lead;
   controls should stay familiar and accessible.
 

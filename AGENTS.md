@@ -83,7 +83,7 @@ runs experiments that change production code, in a disposable copy. Add no
 mutation framework, coverage thresholds, artificial timing expectations, or
 tests written only for a counter.
 
-Future player test sketch (not implemented in PR 1): the listener plays A,
+Future player test sketch (not implemented yet): the listener plays A,
 then quickly selects B. B starts playing, then A's late `play()` rejection
 arrives. B must stay active, its control must still stop it, and no A error
 may appear. A real rejection for the current B is different and requires a
