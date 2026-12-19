@@ -1,0 +1,16 @@
+{
+  "name": "ousgroup-album-player",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Static album player for Tech – 19:22 by OusGroup.",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tests/run.mjs",
+    "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:e2e": "cypress run --browser electron"
+  },
+  "devDependencies": {
+    "cypress": "15.21.2"
+  }
+}
