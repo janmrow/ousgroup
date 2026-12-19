@@ -31,6 +31,15 @@ node .opencode/check.mjs
 opencode
 ```
 
+The local check validates the effective role permissions, hard policies,
+provider restriction, model catalog, and pinned skill paths. Routine local
+inspection, editing, Git inspection and commits, checks and project scripts,
+local development servers, and project media/archive tooling are pre-approved
+in `opencode.jsonc`; external directories, publishing, destructive Git
+operations, protected secrets, and privilege escalation remain approval-gated
+or hard-denied. Start a new OpenCode session after changing the harness so the
+updated project configuration is loaded.
+
 Starting `opencode` here uses `developer` as the default agent; no plugins,
 home-directory skill copies, or manual agent switching are needed. Try one
 no-code-change delegation check, for example:
