@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="dark">
+    <meta name="theme-color" content="#072125">
+    <meta
+      name="description"
+      content="Tech – 19:22. Posłuchaj albumu OusGroup w przeglądarce."
+    >
+    <title>Tech – 19:22 · OusGroup</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#play-toggle">Przejdź do odtwarzacza</a>
+
+    <div class="page">
+      <main class="layout">
+        <div class="album-intro">
+          <header class="album-header">
+            <h1 class="album-title">
+              <span class="artist-name">Tech</span>
+              <span class="title-sep" aria-hidden="true">–</span>
+              <span class="album-name">19:22</span>
+            </h1>
+            <p class="album-meta">
+              OusGroup · Album · 10 utworów · <span class="album-total" data-album-total>36:56</span>
+            </p>
+          </header>
+
+          <figure class="cover">
+            <img
+              src="artwork/front-640.webp"
+              srcset="artwork/front-320.webp 320w, artwork/front-640.webp 640w, artwork/front-960.webp 960w"
+              sizes="(min-width: 860px) min(34vw, 62vh, 544px), min(78vw, 34svh, 320px)"
+              width="640"
+              height="640"
+              alt="Okładka albumu Tech – 19:22: postać w kapturze i czapce New York Knicks z kieliszkiem na tle nocnego miasta w deszczu, z napisem Electric Clock 19:22 Tech u dołu."
+            >
+          </figure>
+        </div>
+
+        <section class="tracks" aria-labelledby="tracks-heading">
+          <h2 id="tracks-heading" class="section-heading">Utwory</h2>
+          <ol id="tracklist" class="tracklist"></ol>
+
+          <details class="credits" data-credits>
+            <summary>
+              <svg class="disclosure" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                <path d="M9 6l6 6-6 6"></path>
+              </svg>
+              Kredyty
+            </summary>
+            <ul id="credits-list" class="credit-list"></ul>
+          </details>
+        </section>
+      </main>
+    </div>
+
+    <aside class="transport" data-player aria-label="Odtwarzacz albumu">
+      <div class="transport-notice" data-notice hidden>
+        <p class="notice-text" data-status></p>
+        <button type="button" class="notice-button" data-retry hidden aria-label="Spróbuj ponownie">
+          Spróbuj ponownie
+        </button>
+        <button type="button" class="notice-button notice-button-primary" data-restart hidden>
+          Odtwórz album ponownie
+        </button>
+      </div>
+
+      <div class="transport-inner">
+        <div class="transport-progress">
+          <span class="time" data-elapsed>0:00</span>
+          <input
+            class="seek"
+            data-seek
+            type="range"
+            min="0"
+            max="1"
+            step="1"
+            value="0"
+            aria-label="Pozycja utworu"
+            disabled
+          >
+          <span class="time" data-total>1:52</span>
+        </div>
+
+        <div class="transport-main">
+          <div class="transport-track">
+            <img
+              class="transport-art"
+              src="artwork/front-128.webp"
+              width="128"
+              height="128"
+              alt=""
+            >
+            <div class="transport-meta">
+              <p class="transport-title" data-now-title>Parabola Lotu</p>
+              <p class="transport-state" data-state-text>Wybrany · 01/10</p>
+            </div>
+          </div>
+
+          <div class="transport-controls">
+            <button type="button" class="icon-button" data-prev aria-label="Poprzedni utwór">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                <path d="M18 6 8 12l10 6V6Z"></path>
+                <path d="M6 6v12"></path>
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="play-button"
+              id="play-toggle"
+              data-play-toggle
+              data-icon="play"
+              aria-label="Odtwórz"
+            >
+              <svg data-icon="play" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
+                <path d="M8 5.5v13l11-6.5L8 5.5Z" fill="currentColor" stroke="none"></path>
+              </svg>
+              <svg data-icon="pause" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                <path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"></path>
+              </svg>
+              <svg data-icon="replay" viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" focusable="false">
+                <path d="M20 12a8 8 0 1 1-2.4-5.7"></path>
+                <path d="M20 4v5h-5"></path>
+              </svg>
+            </button>
+
+            <button type="button" class="icon-button" data-next aria-label="Następny utwór">
+              <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+                <path d="M6 6l10 6-10 6V6Z"></path>
+                <path d="M18 6v12"></path>
+              </svg>
+            </button>
+          </div>
+
+          <div class="transport-volume" data-volume-box hidden>
+            <button
+              type="button"
+              class="icon-button"
+              data-mute
+              data-muted="false"
+              aria-label="Wycisz"
+              aria-pressed="false"
+            >
+              <svg data-icon="volume" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                <path d="M4 9v6h4l5 4V5L8 9H4Z"></path>
+                <path d="M16 9a4.5 4.5 0 0 1 0 6"></path>
+              </svg>
+              <svg data-icon="muted" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                <path d="M4 9v6h4l5 4V5L8 9H4Z"></path>
+                <path d="M16 9l5 6M21 9l-5 6"></path>
+              </svg>
+            </button>
+            <input
+              class="volume"
+              data-volume
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="1"
+              aria-label="Głośność"
+            >
+          </div>
+        </div>
+      </div>
+
+      <p class="sr-only" data-live role="status" aria-live="polite" aria-atomic="true"></p>
+    </aside>
+
+    <audio id="audio" preload="none"></audio>
+  </body>
+</html>

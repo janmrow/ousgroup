@@ -1,0 +1,9 @@
+/19-22.zip
+/.work/
+*.[Ww][Aa][Vv]
+node_modules/
+cypress/screenshots/
+cypress/videos/
+cypress/downloads/
+*.log
+.DS_Store
