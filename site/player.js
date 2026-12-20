@@ -89,6 +89,21 @@ export function createPlayer({
     !started &&
     canPlay(audio, 'mp3');
 
+  const reconcileNativePlayback = () => {
+    if (
+      (Number.isFinite(audio.currentTime) && audio.currentTime > 0) ||
+      (audio.played?.length ?? 0) > 0
+    ) {
+      started = true;
+    }
+    if (status === 'paused' && !audio.paused) {
+      wantsPlay = true;
+      started = true;
+      status = 'playing';
+      error = null;
+    }
+  };
+
   const emit = () => {
     if (!destroyed) onChange(snapshot());
   };
@@ -102,6 +117,7 @@ export function createPlayer({
 
   const handlePlayFailure = (token, failure) => {
     if (destroyed || token !== attempt || !wantsPlay) return;
+    reconcileNativePlayback();
     if (
       failure?.name === 'NotSupportedError' &&
       (!audio.error || isCodecError(audio.error)) &&
@@ -278,18 +294,9 @@ export function createPlayer({
     emit();
   };
 
-  const reconcileResumedPlayback = () => {
-    if (status === 'paused' && !audio.paused) {
-      wantsPlay = true;
-      started = true;
-      status = 'playing';
-      error = null;
-    }
-  };
-
   const handleMediaError = (mediaError) => {
     if (destroyed || switching || !mediaError) return;
-    reconcileResumedPlayback();
+    reconcileNativePlayback();
     if (isCodecError(mediaError) && canFallbackToMp3()) {
       switchToMp3(wantsPlay);
       return;
@@ -492,7 +499,7 @@ export function createPlayer({
       wantsPlay = false;
       status = 'paused';
     }
-    reconcileResumedPlayback();
+    reconcileNativePlayback();
     emit();
   }
 

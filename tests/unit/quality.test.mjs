@@ -629,6 +629,49 @@ test('native resume without events before error observation: codec error is mid-
   }
 });
 
+test('native playback history at paused status (position > 0, audio.paused) before error observation: codec error is mid-playback, no MP3 fallback (sync and error event, codes 3/4)', async () => {
+  for (const trigger of ['sync', 'event']) {
+    for (const code of [3, 4]) {
+      const label = `${trigger} code=${code}`;
+      const { audio, player } = setupQuality({
+        quality: 'wysoka',
+        support: { opus: 'probably', flac: 'probably', mp3: 'probably' },
+        manual: true,
+      });
+
+      player.playTrack(0);
+      player.pause(); // loaded paused at position 0, started still false
+      await flush();
+      assert.equal(player.getState().status, 'paused', label);
+      assert.equal(audio.paused, true, label);
+      assert.equal(audio.currentTime, 0, label);
+      assert.equal(audio.src, url(1, 'ogg'), label);
+      assert.equal(audio.playCalls, 1, label);
+
+      // Playback already advanced natively to 12s and paused again without
+      // events, so position > 0 is the only evidence it has started; the
+      // error must not be treated as a startup failure on either path.
+      audio.paused = true;
+      audio.currentTime = 12;
+      audio.error = { code, message: 'media error' };
+      if (trigger === 'sync') player.sync();
+      else audio.emit('error');
+      await flush();
+
+      const state = player.getState();
+      assert.equal(state.selectedIndex, 0, label);
+      assert.equal(state.status, 'error', label);
+      assert.equal(typeof state.error, 'string', label);
+      assert.ok(state.error.length > 0, label);
+      assert.equal(state.quality, 'wysoka', label);
+      assert.equal(state.actualFormat, 'opus', label);
+      assert.equal(audio.src, url(1, 'ogg'), label);
+      assert.deepEqual(audio.srcHistory, [url(1, 'ogg')], `${label}: no MP3 fallback load`);
+      assert.equal(audio.playCalls, 1, `${label}: no MP3 fallback play() attempt`);
+    }
+  }
+});
+
 test('paused listener stays paused when MP3 fallback is necessary', async () => {
   const { audio, player } = setupQuality({
     quality: 'bezstratna',

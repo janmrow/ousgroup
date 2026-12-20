@@ -21,7 +21,7 @@ when the browser lacks the primary format or a startup load/decode fails once; M
 a third selectable quality. Measured sizes: Opus 43,056,008 bytes total (10 files,
 155.4 kb/s average, ~1.2 MB/min); FLAC 224,709,501 bytes total (10 files, ~6 MB/min;
 largest `site/audio/02.flac` 27,990,521 bytes); MP3 88,695,003 bytes total. The whole
-`site/` artifact is 356,691,868 bytes (~356.7 MB decimal / 340.2 MiB), within GitHub Pages
+`site/` artifact is 356,692,050 bytes (~356.7 MB decimal / 340.2 MiB), within GitHub Pages
 limits (1 GB site, 100 MiB per file).
 
 - The preference persists in one namespaced `localStorage` key, `ousgroup.quality`.
