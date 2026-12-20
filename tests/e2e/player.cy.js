@@ -269,6 +269,17 @@ function completeSeekTo(seconds) {
   finishSeekGesture();
 }
 
+// Assistive/scripted adjustment: value + input + change with NO pointerdown.
+function assistiveSeekTo(seconds) {
+  cy.get('[data-seek]').then(($seek) => {
+    const el = $seek.get(0);
+    const win = el.ownerDocument.defaultView;
+    el.value = String(seconds);
+    el.dispatchEvent(new win.Event('input', { bubbles: true }));
+    el.dispatchEvent(new win.Event('change', { bubbles: true }));
+  });
+}
+
 // expectPlayingAudio resolves as soon as paused === false, often at
 // currentTime 0 and before loadedmetadata has enabled the seek range
 // (max still the placeholder 1). Pausing or previewing at that instant
@@ -724,6 +735,86 @@ describe('album player Tech – 19:22', () => {
       expect($audio.prop('currentTime'), 'position unchanged after focus loss').to.be.closeTo(pausedAt, 0.35);
     });
     cy.get('[data-elapsed]').should('have.text', formatClock(pausedAt));
+  });
+
+  it('seek after a cancelled or blurred drag: a later non-pointer input+change (assistive/scripted, no pointerdown) still commits exactly once', () => {
+    clickTrack(0);
+    expectPlayingAudio(/\/ousgroup\/audio\/01\.(ogg|mp3)/);
+    pauseAfterProgress();
+    instrumentSeeks();
+
+    let pausedAt = 0;
+    let srcAtPause = '';
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'paused').to.eq(true);
+      expect($audio.prop('currentTime'), 'pause position').to.be.gt(0.5);
+      pausedAt = $audio.prop('currentTime');
+      srcAtPause = $audio.prop('currentSrc');
+    });
+    clearSeekWrites();
+
+    // Phase A — pointercancel abandons the preview with no writes, and
+    // must not leave a stale gesture that swallows the next
+    // non-pointer adjustment.
+    dispatchSeekPreview([60]);
+    cy.get('[data-elapsed]').should('have.text', '1:00');
+    cy.get('[data-seek]').then(($seek) => {
+      const el = $seek.get(0);
+      const win = el.ownerDocument.defaultView;
+      el.dispatchEvent(
+        new win.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 7, isPrimary: true, pointerType: 'mouse' }),
+      );
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.get(0).__seekWrites, 'cancel writes nothing').to.have.length(0);
+      expect($audio.prop('currentTime'), 'position unchanged after cancel').to.be.closeTo(pausedAt, 0.35);
+    });
+    cy.get('[data-elapsed]').should('have.text', formatClock(pausedAt));
+
+    assistiveSeekTo(40);
+    expectSeekWrites([40]);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'assistive seek after cancel lands').to.be.closeTo(40, 0.6);
+      expect($audio.prop('currentSrc'), 'same source after assistive seek').to.eq(srcAtPause);
+      expect($audio.prop('paused'), 'still paused after assistive seek').to.eq(true);
+    });
+    cy.get('[data-elapsed]').should('have.text', '0:40');
+    cy.get('[data-seek]').should(($seek) => {
+      expect(Number($seek.prop('value')), 'slider reflects assistive position').to.be.closeTo(40, 1);
+    });
+    cy.get('[data-retry]').should('not.be.visible');
+
+    // Phase B — same abandonment via focus loss: preview discarded, then
+    // a non-pointer adjustment still commits exactly once.
+    dispatchSeekPreview([70]);
+    cy.get('[data-elapsed]').should('have.text', '1:10');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.get(0).__seekWrites, 'no new writes during second preview').to.have.length(1);
+    });
+    cy.get('[data-seek]').then(($seek) => {
+      const el = $seek.get(0);
+      const win = el.ownerDocument.defaultView;
+      el.dispatchEvent(new win.Event('blur'));
+      win.dispatchEvent(new win.Event('blur'));
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.get(0).__seekWrites, 'blur writes nothing new').to.have.length(1);
+      expect($audio.prop('currentTime'), 'position unchanged after blur').to.be.closeTo(40, 0.35);
+    });
+    cy.get('[data-elapsed]').should('have.text', '0:40');
+
+    assistiveSeekTo(50);
+    expectSeekWrites([40, 50]);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'assistive seek after blur lands').to.be.closeTo(50, 0.6);
+      expect($audio.prop('currentSrc'), 'same source after blur assistive seek').to.eq(srcAtPause);
+      expect($audio.prop('paused'), 'still paused after blur assistive seek').to.eq(true);
+    });
+    cy.get('[data-elapsed]').should('have.text', '0:50');
+    cy.get('[data-seek]').should(($seek) => {
+      expect(Number($seek.prop('value')), 'slider reflects blur assistive position').to.be.closeTo(50, 1);
+    });
+    cy.get('[data-retry]').should('not.be.visible');
   });
 
   it('seek preview abandoned by a track switch: the old target is never applied to the new track, even if the old gesture then completes', () => {

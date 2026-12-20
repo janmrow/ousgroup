@@ -483,6 +483,7 @@ function cancelPointerGesture(event) {
   }
   suppressClick = true;
   discardPreview();
+  pointerGesture = null;
   render(player.getState());
 }
 
@@ -490,6 +491,7 @@ function cancelSeekPreview() {
   if (!preview && !pointerGesture) return;
   suppressClick = true;
   discardPreview();
+  pointerGesture = null;
   render(player.getState());
 }
 
