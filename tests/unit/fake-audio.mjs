@@ -18,6 +18,29 @@ export class FakeAudio extends EventTarget {
     this.playCalls = 0;
     this.pauseCalls = 0;
     this.loadCalls = 0;
+    this.srcHistory = [];
+    // Default = a browser with only MP3: existing MP3-primary tests stay valid.
+    this.canPlayTypeResults = {
+      'audio/ogg; codecs="opus"': '',
+      'audio/flac': '',
+      'audio/mpeg': 'probably',
+    };
+  }
+
+  canPlayType(mime) {
+    return this.canPlayTypeResults[mime] ?? '';
+  }
+
+  // support('opus'|'flac'|'mp3', '' | 'maybe' | 'probably')
+  support(format, result) {
+    const mime = {
+      opus: 'audio/ogg; codecs="opus"',
+      ogg: 'audio/ogg; codecs="opus"',
+      flac: 'audio/flac',
+      mp3: 'audio/mpeg',
+      mpeg: 'audio/mpeg',
+    }[format];
+    if (mime) this.canPlayTypeResults[mime] = result;
   }
 
   get src() {
@@ -31,6 +54,7 @@ export class FakeAudio extends EventTarget {
   // Like a real element: a new src resets position, duration and error.
   set src(value) {
     this._src = value;
+    if (value) this.srcHistory.push(value);
     this.currentTime = 0;
     this.duration = NaN;
     this.paused = true;

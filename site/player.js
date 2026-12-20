@@ -18,15 +18,50 @@ function mediaErrorText(mediaError) {
   }
 }
 
-export function createPlayer({ audio, tracks, onChange = () => {} }) {
+const MIME = {
+  opus: 'audio/ogg; codecs="opus"',
+  flac: 'audio/flac',
+  mp3: 'audio/mpeg',
+};
+
+const normalizeQuality = (value) => (value === 'bezstratna' ? 'bezstratna' : 'wysoka');
+
+function canPlay(audio, format) {
+  try {
+    return typeof audio.canPlayType === 'function' && audio.canPlayType(MIME[format]) !== '';
+  } catch {
+    return false;
+  }
+}
+
+function trackSource(track, format) {
+  const sources = track.sources ?? track;
+  if (format === 'mp3') return sources.mp3 ?? track.src;
+  if (format === 'opus') return sources.opus ?? sources.ogg ?? track.ogg;
+  return sources.flac ?? track.flac;
+}
+
+export function createPlayer({
+  audio,
+  tracks,
+  onChange = () => {},
+  quality: initialQuality,
+  getQuality,
+}) {
   let selectedIndex = 0;
   let status = 'idle';
+  let quality = normalizeQuality(
+    initialQuality ?? (typeof getQuality === 'function' ? getQuality() : null),
+  );
+  let loadedQuality = null;
+  let loadedFormat = null;
   let error = null;
   let currentTime = 0;
   let duration = null;
   let loaded = false;
   let loadedIndex = -1;
   let wantsPlay = false;
+  let started = false;
   let attempt = 0;
   let switching = false;
   let destroyed = false;
@@ -39,7 +74,22 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     canSeek: duration !== null && loaded && status !== 'error' && status !== 'idle',
     canNext: selectedIndex < tracks.length - 1,
     error,
+    quality,
+    loadedQuality,
+    actualFormat: loadedFormat,
   });
+
+  const chooseFormat = (track) => {
+    const preferred = quality === 'bezstratna' ? 'flac' : 'opus';
+    return canPlay(audio, preferred) && trackSource(track, preferred) ? preferred : 'mp3';
+  };
+
+  const canFallbackToMp3 = () =>
+    loaded &&
+    loadedFormat !== null &&
+    loadedFormat !== 'mp3' &&
+    !started &&
+    canPlay(audio, 'mp3');
 
   const emit = () => {
     if (!destroyed) onChange(snapshot());
@@ -54,6 +104,10 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   const handlePlayFailure = (token, failure) => {
     if (destroyed || token !== attempt || !wantsPlay) return;
+    if (failure?.name === 'NotSupportedError' && canFallbackToMp3()) {
+      switchToMp3(true);
+      return;
+    }
     wantsPlay = false;
     if (failure?.name === 'NotAllowedError') {
       status = 'blocked';
@@ -96,6 +150,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
           wantsPlay = false;
           status = 'paused';
         } else {
+          started = true;
           status = 'playing';
         }
         error = null;
@@ -105,14 +160,18 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     );
   };
 
-  const loadSource = (index) => {
+  const loadSource = (index, format) => {
+    const source = trackSource(tracks[index], format);
     loaded = true;
     loadedIndex = index;
+    loadedFormat = format;
+    started = false;
     currentTime = 0;
     duration = null;
     switching = true;
     try {
-      audio.src = tracks[index].src;
+      if (!source) throw new Error('missing source');
+      audio.src = source;
       audio.load();
     } catch (failure) {
       switching = false;
@@ -127,16 +186,34 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     return true;
   };
 
+  const switchToMp3 = (autoplay) => {
+    if (destroyed || loadedFormat === 'mp3' || !canFallbackToMp3()) return false;
+    attempt += 1;
+    wantsPlay = false;
+    error = null;
+    currentTime = 0;
+    duration = null;
+    status = autoplay ? 'loading' : 'paused';
+    if (!loadSource(loadedIndex, 'mp3')) return false;
+    if (autoplay) {
+      beginPlayback();
+    } else {
+      emit();
+    }
+    return true;
+  };
+
   const loadTrack = (index, autoplay) => {
     if (destroyed || index < 0 || index >= tracks.length) return;
     attempt += 1;
     wantsPlay = false;
     selectedIndex = index;
+    loadedQuality = quality;
     error = null;
     currentTime = 0;
     duration = null;
     status = autoplay ? 'loading' : 'paused';
-    if (!loadSource(index)) return;
+    if (!loadSource(index, chooseFormat(tracks[index]))) return;
     if (autoplay) {
       beginPlayback();
     } else {
@@ -158,6 +235,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   const onPlaying = () => {
     if (destroyed || switching || !wantsPlay) return;
+    started = true;
     syncTiming();
     status = 'playing';
     error = null;
@@ -199,11 +277,17 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const onMediaError = () => {
-    if (destroyed) return;
+    if (destroyed || switching) return;
+    const mediaError = audio.error;
+    const codecFailure = mediaError?.code === 3 || mediaError?.code === 4;
+    if (codecFailure && canFallbackToMp3()) {
+      switchToMp3(wantsPlay);
+      return;
+    }
     attempt += 1;
     wantsPlay = false;
     status = 'error';
-    error = mediaErrorText(audio.error);
+    error = mediaErrorText(mediaError);
     emit();
   };
 
@@ -360,6 +444,14 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     emit();
   }
 
+  function setQuality(next) {
+    if (destroyed) return;
+    const normalized = normalizeQuality(next);
+    if (normalized === quality) return;
+    quality = normalized;
+    emit();
+  }
+
   function retry() {
     if (destroyed) return;
     if (status === 'blocked') {
@@ -421,6 +513,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     previous,
     seek,
     retry,
+    setQuality,
     sync,
     getState: snapshot,
     destroy,

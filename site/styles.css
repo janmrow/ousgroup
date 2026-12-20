@@ -162,14 +162,60 @@ button {
   box-shadow: 0 20px 44px rgba(0, 0, 0, 0.4);
 }
 
-.section-heading {
-  margin: 0;
+.tracks-header {
   padding-bottom: 0.55rem;
   border-bottom: 1px solid var(--line);
+}
+
+.tracks-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+}
+
+.section-heading {
+  margin: 0;
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.quality-control {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.quality-label {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.quality-select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 1rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.quality-hint {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
 }
 
 .tracklist {
@@ -662,6 +708,20 @@ input[type="range"]:focus-visible {
 }
 
 @media (max-width: 340px) {
+  .quality-control {
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .quality-label {
+    white-space: normal;
+  }
+
+  .quality-select {
+    width: 100%;
+  }
+
   .transport-main {
     grid-template-columns: minmax(0, 1fr);
   }
