@@ -43,7 +43,19 @@
         </div>
 
         <section class="tracks" aria-labelledby="tracks-heading">
-          <h2 id="tracks-heading" class="section-heading">Utwory</h2>
+          <div class="tracks-header">
+            <div class="tracks-heading-row">
+              <h2 id="tracks-heading" class="section-heading">Utwory</h2>
+              <div class="quality-control">
+                <label class="quality-label" for="quality">Jakość dźwięku</label>
+                <select class="quality-select" id="quality" data-quality aria-describedby="quality-hint">
+                  <option value="wysoka" selected>Wysoka</option>
+                  <option value="bezstratna">Bezstratna</option>
+                </select>
+              </div>
+            </div>
+            <p class="quality-hint" id="quality-hint" data-quality-hint>Bardzo dobra jakość · ok. 1,2 MB/min</p>
+          </div>
           <ol id="tracklist" class="tracklist"></ol>
 
           <details class="credits" data-credits>

@@ -9,15 +9,34 @@ export class FakeAudio extends EventTarget {
     this.paused = true;
     this.ended = false;
     this.error = null;
-    this.readyState = 0;
-    this.networkState = 2;
     this.volume = 1;
     this.muted = false;
     this.autoResolve = true;
     this.playRequests = [];
     this.playCalls = 0;
-    this.pauseCalls = 0;
     this.loadCalls = 0;
+    this.srcHistory = [];
+    // Default = a browser with only MP3: existing MP3-primary tests stay valid.
+    this.canPlayTypeResults = {
+      'audio/ogg; codecs="opus"': '',
+      'audio/flac': '',
+      'audio/mpeg': 'probably',
+    };
+  }
+
+  canPlayType(mime) {
+    return this.canPlayTypeResults[mime] ?? '';
+  }
+
+  // support('opus'|'flac'|'mp3', '' | 'maybe' | 'probably') — the format
+  // names player.js uses; no alias probing.
+  support(format, result) {
+    const mime = {
+      opus: 'audio/ogg; codecs="opus"',
+      flac: 'audio/flac',
+      mp3: 'audio/mpeg',
+    }[format];
+    if (mime) this.canPlayTypeResults[mime] = result;
   }
 
   get src() {
@@ -31,12 +50,12 @@ export class FakeAudio extends EventTarget {
   // Like a real element: a new src resets position, duration and error.
   set src(value) {
     this._src = value;
+    if (value) this.srcHistory.push(value);
     this.currentTime = 0;
     this.duration = NaN;
     this.paused = true;
     this.ended = false;
     this.error = null;
-    this.readyState = 0;
   }
 
   emit(type) {
@@ -58,7 +77,6 @@ export class FakeAudio extends EventTarget {
             this.paused = false;
             this.ended = false;
             this.error = null;
-            this.readyState = 4;
             this.emit('play');
             this.emit('playing');
           }
@@ -77,7 +95,6 @@ export class FakeAudio extends EventTarget {
   }
 
   pause() {
-    this.pauseCalls += 1;
     this.paused = true;
     this.emit('pause');
   }
@@ -89,13 +106,11 @@ export class FakeAudio extends EventTarget {
     this.error = null;
     this.currentTime = 0;
     this.duration = NaN;
-    this.readyState = 0;
     this.emit('emptied');
   }
 
   finishLoading(duration) {
     this.duration = duration;
-    this.readyState = 1;
     this.emit('loadedmetadata');
     this.emit('canplay');
   }

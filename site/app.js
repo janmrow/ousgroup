@@ -22,6 +22,34 @@ const volumeBox = document.querySelector('[data-volume-box]');
 const volumeInput = document.querySelector('[data-volume]');
 const muteButton = document.querySelector('[data-mute]');
 const albumTotalEl = document.querySelector('[data-album-total]');
+const qualitySelect = document.querySelector('[data-quality]');
+const qualityHintEl = document.querySelector('[data-quality-hint]');
+
+const QUALITY_STORAGE_KEY = 'ousgroup.quality';
+const qualityLabels = { wysoka: 'Wysoka', bezstratna: 'Bezstratna' };
+const formatLabels = { opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
+const qualityDescriptions = {
+  wysoka: 'Bardzo dobra jakość · ok. 1,2 MB/min',
+  bezstratna: 'Oryginalna jakość · ok. 6 MB/min',
+};
+
+const normalizeQuality = (value) => (value === 'bezstratna' ? 'bezstratna' : 'wysoka');
+
+function readQualityPreference() {
+  try {
+    return normalizeQuality(window.localStorage.getItem(QUALITY_STORAGE_KEY));
+  } catch {
+    return 'wysoka';
+  }
+}
+
+function saveQualityPreference(value) {
+  try {
+    window.localStorage.setItem(QUALITY_STORAGE_KEY, value);
+  } catch {
+    // Storage is optional; playback still works without it.
+  }
+}
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -84,15 +112,27 @@ creditsList.replaceChildren(
   }),
 );
 
+const initialQuality = readQualityPreference();
+qualitySelect.value = initialQuality;
+
 const player = createPlayer({
   audio,
   tracks: album.tracks,
+  quality: initialQuality,
   onChange: render,
+});
+
+qualitySelect.addEventListener('change', () => {
+  const next = normalizeQuality(qualitySelect.value);
+  saveQualityPreference(next);
+  player.setQuality(next);
 });
 
 let dragging = false;
 let seekPointerChanged = false;
 let lastLiveKey = '';
+let lastPendingAnnouncement = '';
+let lastLiveWasPending = false;
 let lastMediaTrack = -1;
 let lastMediaState = '';
 let mediaSessionReady = false;
@@ -178,10 +218,32 @@ function updateMediaSession(state, track) {
   }
 }
 
+function qualityStatus(state) {
+  const active = state.status !== 'idle' && state.status !== 'error' && state.status !== 'ended';
+  const pending = active && state.loadedQuality !== null && state.loadedQuality !== state.quality;
+  const fallback = active && state.actualFormat === 'mp3';
+  return { active, pending, fallback };
+}
+
 function announce(state, track, label) {
+  const quality = qualityStatus(state);
+  const actualFormat = formatLabels[state.actualFormat];
+  const pendingKey = quality.pending
+    ? `${state.quality}:${state.loadedQuality}:${state.actualFormat}`
+    : '';
+  if (pendingKey && pendingKey !== lastPendingAnnouncement) {
+    lastPendingAnnouncement = pendingKey;
+    lastLiveWasPending = true;
+    const current = actualFormat ? `Teraz: ${actualFormat}. ` : '';
+    liveRegion.textContent = `${current}Jakość ${qualityLabels[normalizeQuality(state.quality)]} od następnego utworu.`;
+    return;
+  }
+  const pendingCleared = lastLiveWasPending && !quality.pending;
+  if (!quality.pending) lastPendingAnnouncement = '';
   const key = `${state.selectedIndex}:${state.status}:${state.status === 'error' ? state.error : ''}`;
-  if (key === lastLiveKey) return;
+  if (key === lastLiveKey && !pendingCleared) return;
   lastLiveKey = key;
+  lastLiveWasPending = false;
   let message = '';
   switch (state.status) {
     case 'idle':
@@ -224,6 +286,19 @@ function render(state) {
   nowTitleEl.textContent = label;
   stateTextEl.textContent = stateText[state.status](track.number);
   transport.dataset.status = state.status;
+
+  const quality = normalizeQuality(state.quality);
+  if (qualitySelect.value !== quality) qualitySelect.value = quality;
+  const source = qualityStatus(state);
+  let qualityHint = qualityDescriptions[quality];
+  if (source.active) {
+    if (source.pending) {
+      qualityHint = `Teraz: ${formatLabels[state.actualFormat]} · zmiana od następnego utworu`;
+    } else if (source.fallback) {
+      qualityHint = 'Tryb zgodności · MP3';
+    }
+  }
+  if (qualityHintEl.textContent !== qualityHint) qualityHintEl.textContent = qualityHint;
 
   let playLabel = 'Odtwórz';
   let playIcon = 'play';
