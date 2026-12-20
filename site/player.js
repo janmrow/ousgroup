@@ -37,22 +37,20 @@ function canPlay(audio, format) {
 function trackSource(track, format) {
   const sources = track.sources ?? track;
   if (format === 'mp3') return sources.mp3 ?? track.src;
-  if (format === 'opus') return sources.opus ?? sources.ogg ?? track.ogg;
-  return sources.flac ?? track.flac;
+  return sources[format];
 }
+
+const isCodecError = (mediaError) => mediaError?.code === 3 || mediaError?.code === 4;
 
 export function createPlayer({
   audio,
   tracks,
   onChange = () => {},
   quality: initialQuality,
-  getQuality,
 }) {
   let selectedIndex = 0;
   let status = 'idle';
-  let quality = normalizeQuality(
-    initialQuality ?? (typeof getQuality === 'function' ? getQuality() : null),
-  );
+  let quality = normalizeQuality(initialQuality);
   let loadedQuality = null;
   let loadedFormat = null;
   let error = null;
@@ -104,7 +102,11 @@ export function createPlayer({
 
   const handlePlayFailure = (token, failure) => {
     if (destroyed || token !== attempt || !wantsPlay) return;
-    if (failure?.name === 'NotSupportedError' && canFallbackToMp3()) {
+    if (
+      failure?.name === 'NotSupportedError' &&
+      (!audio.error || isCodecError(audio.error)) &&
+      canFallbackToMp3()
+    ) {
       switchToMp3(true);
       return;
     }
@@ -279,8 +281,8 @@ export function createPlayer({
   const onMediaError = () => {
     if (destroyed || switching) return;
     const mediaError = audio.error;
-    const codecFailure = mediaError?.code === 3 || mediaError?.code === 4;
-    if (codecFailure && canFallbackToMp3()) {
+    if (!mediaError) return;
+    if (isCodecError(mediaError) && canFallbackToMp3()) {
       switchToMp3(wantsPlay);
       return;
     }

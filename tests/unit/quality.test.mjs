@@ -1,14 +1,10 @@
 // Quality source selection / pending / bounded fallback, at the lowest layer.
 //
-// ASSUMED createPlayer quality contract (adapter below is the ONE place to
-// adapt if the developer chooses different names; keep the assertions):
-// - preference is supplied at construction as `quality` and/or `getQuality()`,
-//   values 'wysoka' | 'bezstratna' (missing/null must mean 'wysoka'), and
-// - switching mid-session is via `player.setQuality(q)` if present, else by
-//   changing what `getQuality()` returns (read at the next source load), and
-// - tracks carry every alias below ({src}=MP3 fallback, {ogg,opus,flac,mp3},
-//   {sources:{...}}) so explicit-field, sources-map and derive-from-src
-//   implementations all see consistent URLs.
+// createPlayer quality contract (matches site/player.js + album.js):
+// - preference is supplied at construction as `quality` ('wysoka' |
+//   'bezstratna', missing/null must mean 'wysoka'), switched mid-session
+//   via `player.setQuality(q)`, and
+// - tracks carry `sources: { opus, flac, mp3 }` URLs, as in album.js.
 // FakeAudio default supports only MP3, so the pre-existing player.test.mjs
 // MP3 assertions remain valid without modification.
 import assert from 'node:assert/strict';
@@ -25,15 +21,7 @@ function makeQualityTracks(count = 3) {
     const ogg = url(index + 1, 'ogg');
     const flac = url(index + 1, 'flac');
     return {
-      src: mp3,
-      mp3,
-      ogg,
-      opus: ogg,
-      flac,
-      sources: {
-        src: mp3, mp3, ogg, opus: ogg, flac,
-        high: ogg, wysoka: ogg, lossless: flac, bezstratna: flac, fallback: mp3,
-      },
+      sources: { opus: ogg, flac, mp3 },
     };
   });
 }
@@ -49,7 +37,6 @@ function setupQuality({ quality = 'wysoka', support = {}, manual = false } = {})
     tracks: makeQualityTracks(3),
     onChange: (state) => changes.push({ ...state }),
     quality: currentQuality,
-    getQuality: () => currentQuality,
   });
   const setQuality = (next) => {
     currentQuality = next;
@@ -337,4 +324,138 @@ test('snapshot distinguishes selected quality from actual format (pending and fa
   probe = probeQuality(fallback.player.getState());
   assert.equal(probe.selected, 'bezstratna', 'fallback must not overwrite the preferred quality');
   assert.equal(probe.actual, 'mp3', 'actual format must be reported honestly, never as lossless');
+});
+
+test('stale media error event with no current audio.error does not corrupt healthy B after switching from A', async () => {
+  const { audio, player, changes } = setupQuality({
+    quality: 'wysoka',
+    support: { opus: 'probably', flac: 'probably', mpeg: 'probably' },
+  });
+
+  ignore(player.playTrack(0));
+  await settle();
+  audio.finishLoading(90);
+  audio.advanceTime(10);
+  assert.equal(audio.src, url(1, 'ogg'));
+
+  ignore(player.playTrack(1));
+  await settle();
+  audio.finishLoading(80);
+  audio.advanceTime(7);
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(audio.src, url(2, 'ogg'));
+
+  // Loading B cleared any error from A; a queued stale 'error' event for A
+  // now arrives while audio.error is null. It must be ignored completely.
+  assert.equal(audio.error, null);
+  const changesBefore = changes.length;
+  const playsBefore = audio.playCalls;
+  audio.emit('error');
+  await settle();
+
+  assert.equal(changes.length, changesBefore, 'stale error must cause no state change');
+  assert.equal(player.getState().selectedIndex, 1);
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(player.getState().error, null);
+  assert.equal(audio.src, url(2, 'ogg'));
+  assert.deepEqual(audio.srcHistory, [url(1, 'ogg'), url(2, 'ogg')]);
+  assert.equal(audio.playCalls, playsBefore);
+  assert.equal(audio.paused, false);
+
+  // Later healthy handling is unaffected.
+  audio.advanceTime(12);
+  await settle();
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(player.getState().currentTime, 12);
+  assert.equal(audio.src, url(2, 'ogg'));
+});
+
+test('rejection-first startup failure: NotSupportedError with absent/code 3-4 media error falls back once to MP3; stale queued error afterwards ignored', async () => {
+  for (const code of [4, 3, null]) {
+    const label = `media error code=${code}`;
+    const { audio, player, changes } = setupQuality({
+      quality: 'bezstratna',
+      support: { opus: 'probably', flac: 'probably', mpeg: 'probably' },
+      manual: true,
+    });
+
+    ignore(player.playTrack(0));
+    const request = audio.lastUnsettledPlay();
+    assert.ok(request, `${label}: expected a pending FLAC play() attempt`);
+    assert.equal(request.src, url(1, 'flac'), label);
+
+    // Set the media error WITHOUT dispatching 'error': only the play()
+    // rejection branch can trigger the fallback in this test.
+    audio.error = code === null ? null : { code, message: 'media error' };
+    request.reject(namedError('NotSupportedError'));
+    await settle();
+    await resolvePendingPlays(audio);
+
+    assert.equal(player.getState().status, 'playing', label);
+    assert.equal(audio.src, url(1, 'mp3'), label);
+    assert.deepEqual(audio.srcHistory, [url(1, 'flac'), url(1, 'mp3')], `${label}: exactly one fallback load`);
+    let probe = probeQuality(player.getState());
+    assert.equal(probe.selected, 'bezstratna', label);
+    assert.equal(probe.actual, 'mp3', label);
+
+    // The FLAC attempt's queued 'error' event arrives only now, after the
+    // fallback load()/play() cleared audio.error: it must be ignored.
+    assert.equal(audio.error, null, label);
+    const changesBefore = changes.length;
+    const playsBefore = audio.playCalls;
+    audio.emit('error');
+    await settle();
+    assert.equal(changes.length, changesBefore, `${label}: stale error must cause no state change`);
+    assert.equal(player.getState().status, 'playing', label);
+    assert.equal(player.getState().error, null, label);
+    assert.equal(audio.src, url(1, 'mp3'), label);
+    assert.deepEqual(audio.srcHistory, [url(1, 'flac'), url(1, 'mp3')], label);
+    assert.equal(audio.playCalls, playsBefore, label);
+
+    // Preference kept, behaviourally: the next load is FLAC again.
+    audio.autoResolve = true;
+    ignore(player.next());
+    await settle();
+    assert.equal(player.getState().status, 'playing', label);
+    assert.equal(audio.src, url(2, 'flac'), `${label}: preference kept`);
+    probe = probeQuality(player.getState());
+    assert.equal(probe.selected, 'bezstratna', label);
+    assert.equal(probe.actual, 'flac', label);
+  }
+});
+
+test('NotSupportedError rejection with media error code 1/2 does not fall back', async () => {
+  for (const code of [2, 1]) {
+    const label = `media error code=${code}`;
+    const { audio, player } = setupQuality({
+      quality: 'bezstratna',
+      support: { opus: 'probably', flac: 'probably', mpeg: 'probably' },
+      manual: true,
+    });
+
+    ignore(player.playTrack(0));
+    const request = audio.lastUnsettledPlay();
+    assert.ok(request, `${label}: expected a pending FLAC play() attempt`);
+    assert.equal(request.src, url(1, 'flac'), label);
+
+    // Code 2 = network, code 1 = aborted: neither is a codec failure, so the
+    // rejection must surface as an error, never as an MP3 fallback. Again no
+    // 'error' event is dispatched, isolating the rejection branch's gating.
+    audio.error = { code, message: 'media error' };
+    request.reject(namedError('NotSupportedError'));
+    await settle();
+    await settle();
+
+    const state = player.getState();
+    assert.equal(state.selectedIndex, 0, label);
+    assert.equal(state.status, 'error', label);
+    assert.equal(typeof state.error, 'string', label);
+    assert.ok(state.error.length > 0, label);
+    assert.equal(audio.src, url(1, 'flac'), label);
+    assert.deepEqual(audio.srcHistory, [url(1, 'flac')], `${label}: no fallback load`);
+    assert.equal(audio.playCalls, 1, label);
+    const probe = probeQuality(state);
+    assert.equal(probe.selected, 'bezstratna', label);
+    assert.equal(probe.actual, 'flac', `${label}: actual format stays the primary, not mp3`);
+  }
 });
