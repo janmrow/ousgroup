@@ -2,7 +2,9 @@
 // byte-range handling under /ousgroup/. Fails on the pre-quality codebase
 // (no .ogg/.flac types, and the audio files do not exist yet).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { startServer } from '../../tools/serve.mjs';
 
@@ -31,8 +33,10 @@ test('server serves MP3, Ogg/Opus and FLAC with correct types and byte ranges', 
       // returned body must be exactly the four requested bytes.
       assert.equal(ranged.headers.get('content-range'), `bytes 0-3/${total}`, path);
       assert.equal(ranged.headers.get('content-length'), '4', path);
-      const body = await ranged.arrayBuffer();
-      assert.equal(body.byteLength, 4, `${path}: range response byte count`);
+      const body = Buffer.from(await ranged.arrayBuffer());
+      const filePath = fileURLToPath(new URL(`../../site${path.slice('/ousgroup'.length)}`, import.meta.url));
+      const expected = readFileSync(filePath).subarray(0, 4);
+      assert.ok(body.equals(expected), `${path}: range body must be the file's first four bytes`);
     }
   } finally {
     await server.close();

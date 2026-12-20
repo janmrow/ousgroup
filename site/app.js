@@ -132,6 +132,7 @@ let dragging = false;
 let seekPointerChanged = false;
 let lastLiveKey = '';
 let lastPendingAnnouncement = '';
+let lastLiveWasPending = false;
 let lastMediaTrack = -1;
 let lastMediaState = '';
 let mediaSessionReady = false;
@@ -232,14 +233,17 @@ function announce(state, track, label) {
     : '';
   if (pendingKey && pendingKey !== lastPendingAnnouncement) {
     lastPendingAnnouncement = pendingKey;
+    lastLiveWasPending = true;
     const current = actualFormat ? `Teraz: ${actualFormat}. ` : '';
     liveRegion.textContent = `${current}Jakość ${qualityLabels[normalizeQuality(state.quality)]} od następnego utworu.`;
     return;
   }
+  const pendingCleared = lastLiveWasPending && !quality.pending;
   if (!quality.pending) lastPendingAnnouncement = '';
   const key = `${state.selectedIndex}:${state.status}:${state.status === 'error' ? state.error : ''}`;
-  if (key === lastLiveKey) return;
+  if (key === lastLiveKey && !pendingCleared) return;
   lastLiveKey = key;
+  lastLiveWasPending = false;
   let message = '';
   switch (state.status) {
     case 'idle':
