@@ -595,3 +595,133 @@ test('destroy detaches handlers: ended after destroy does not advance to the nex
     0,
   );
 });
+
+test('seek intent/bounds: one bounded write per seek call, latest wins, no reload or extra play(), paused/buffering intent and near-end pause preserved', async () => {
+  const { audio, player } = setup();
+
+  player.playTrack(0);
+  await settle();
+  audio.finishLoading(120);
+  audio.advanceTime(25);
+  player.pause();
+  await settle();
+  assert.equal(player.getState().status, 'paused');
+
+  // Count only JS seek assignments from here; simulated playback above must
+  // not appear (advanceTime uses the backing field, not the setter).
+  audio.seekWrites.length = 0;
+  const playsBefore = audio.playCalls;
+  const loadsBefore = audio.loadCalls;
+  const historyBefore = [...audio.srcHistory];
+
+  player.seek(60);
+  assert.deepEqual(audio.seekWrites, [60]);
+  assert.equal(audio.currentTime, 60);
+  assert.equal(player.getState().status, 'paused', 'seek while paused stays paused');
+  assert.equal(audio.paused, true);
+
+  player.seek(150);
+  player.seek(-5);
+  player.seek(42.5);
+  assert.deepEqual(audio.seekWrites, [60, 120, 0, 42.5], 'clamped writes, latest valid target last');
+  assert.equal(audio.currentTime, 42.5);
+  assert.equal(player.getState().status, 'paused');
+  assert.equal(audio.playCalls, playsBefore, 'seek must not call play() again');
+  assert.equal(audio.loadCalls, loadsBefore, 'seek must not reload the source');
+  assert.deepEqual(audio.srcHistory, historyBefore);
+
+  player.seek(NaN);
+  player.seek(Infinity);
+  assert.deepEqual(audio.seekWrites, [60, 120, 0, 42.5], 'non-finite seeks write nothing');
+  assert.equal(audio.currentTime, 42.5);
+
+  // Buffering: intent to play survives a seek; no restart/reload.
+  player.play();
+  await settle();
+  assert.equal(player.getState().status, 'playing');
+  audio.stall();
+  assert.equal(player.getState().status, 'buffering');
+  const playsBeforeBufferingSeek = audio.playCalls;
+  player.seek(50);
+  assert.equal(audio.seekWrites.at(-1), 50);
+  assert.equal(player.getState().status, 'buffering', 'seek during buffering keeps buffering intent');
+  assert.equal(audio.playCalls, playsBeforeBufferingSeek);
+  assert.deepEqual(audio.srcHistory, historyBefore);
+  audio.emit('playing');
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(player.getState().currentTime, 50);
+
+  // Near-end seek while paused: no ended/advance, no stale error; resuming
+  // then reaching the end advances exactly once (existing ended coverage).
+  player.pause();
+  await settle();
+  player.seek(119.5);
+  assert.equal(audio.seekWrites.at(-1), 119.5);
+  assert.equal(player.getState().selectedIndex, 0);
+  assert.equal(player.getState().status, 'paused');
+  assert.equal(player.getState().error, null);
+  assert.deepEqual(audio.srcHistory, historyBefore);
+
+  player.play();
+  await settle();
+  assert.equal(player.getState().status, 'playing');
+  audio.finishTrack();
+  await settle();
+  assert.equal(player.getState().selectedIndex, 1, 'near-end resume advances exactly once');
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+});
+
+test('seek near-boundary: targets <0.25s apart each write (End-like 119.8→120, 42.5→42.6), exact repeats are no-ops, Home writes 0, paused intent kept', async () => {
+  const { audio, player } = setup();
+
+  player.playTrack(0);
+  await settle();
+  audio.finishLoading(120);
+  audio.advanceTime(119.8);
+  player.pause();
+  await settle();
+  assert.equal(player.getState().status, 'paused');
+  assert.equal(audio.currentTime, 119.8);
+
+  audio.seekWrites.length = 0;
+  const playsBefore = audio.playCalls;
+  const historyBefore = [...audio.srcHistory];
+
+  // End-like step from 119.8: only 0.2s away, within the old 0.25s
+  // dead-band that dropped it. Must write/clamp to the duration, stay
+  // paused on the same track with no error.
+  player.seek(120);
+  assert.deepEqual(audio.seekWrites, [120], '0.2s step to the duration must not be dropped');
+  assert.equal(audio.currentTime, 120);
+  assert.equal(player.getState().status, 'paused');
+  assert.equal(player.getState().selectedIndex, 0);
+  assert.equal(player.getState().error, null);
+
+  // Exact same-position repeat: suppressed, no extra write.
+  player.seek(120);
+  assert.deepEqual(audio.seekWrites, [120], 'exact repeat of the current position writes nothing');
+  assert.equal(audio.currentTime, 120);
+
+  // Home-like step back to 0 writes, still paused on the same track.
+  player.seek(0);
+  assert.deepEqual(audio.seekWrites, [120, 0]);
+  assert.equal(audio.currentTime, 0);
+  assert.equal(player.getState().status, 'paused');
+  assert.equal(player.getState().selectedIndex, 0);
+
+  // Mid-track steps 0.1s apart each write; the exact repeat does not.
+  player.seek(42.5);
+  player.seek(42.6);
+  assert.deepEqual(audio.seekWrites, [120, 0, 42.5, 42.6], '42.5→42.6 (0.1s apart) must not be dropped');
+  assert.equal(audio.currentTime, 42.6);
+  player.seek(42.6);
+  assert.deepEqual(audio.seekWrites, [120, 0, 42.5, 42.6], 'exact 42.6 repeat writes nothing');
+  assert.equal(audio.currentTime, 42.6);
+
+  assert.equal(player.getState().status, 'paused', 'near-boundary seeks keep the paused intent');
+  assert.equal(player.getState().selectedIndex, 0);
+  assert.equal(player.getState().error, null);
+  assert.equal(audio.playCalls, playsBefore, 'near-boundary seeks must not call play()');
+  assert.deepEqual(audio.srcHistory, historyBefore, 'near-boundary seeks must not reload the source');
+});

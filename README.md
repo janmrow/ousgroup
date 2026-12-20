@@ -9,7 +9,7 @@ relative asset paths, no runtime dependencies and no backend. Audio is lazy: not
 
 ## Audio quality
 
-The native **Jakość dźwięku** selector offers exactly two Polish options:
+The labelled native **Jakość dźwięku** radio toggle offers exactly two Polish options:
 
 | Option | Primary source | Compatibility fallback |
 |---|---|---|
@@ -21,16 +21,16 @@ when the browser lacks the primary format or a startup load/decode fails once; M
 a third selectable quality. Measured sizes: Opus 43,056,008 bytes total (10 files,
 155.4 kb/s average, ~1.2 MB/min); FLAC 224,709,501 bytes total (10 files, ~6 MB/min;
 largest `site/audio/02.flac` 27,990,521 bytes); MP3 88,695,003 bytes total. The whole
-`site/` artifact is 356,692,050 bytes (~356.7 MB decimal / 340.2 MiB), within GitHub Pages
+`site/` artifact is 356,697,697 bytes (~356.7 MB decimal / 340.2 MiB), within GitHub Pages
 limits (1 GB site, 100 MiB per file).
 
 - The preference persists in one namespaced `localStorage` key, `ousgroup.quality`.
   Missing, invalid or inaccessible storage falls back to Wysoka without blocking playback.
 - Changing quality never interrupts, restarts, seeks or replaces the loaded recording; it
   applies on the next source load, and fallback never overwrites the preferred quality. The
-  Polish hint normally shows the measured quality description, names the actual loaded
-  format while a quality change is pending, and shows `Tryb zgodności · MP3` on fallback;
-  MP3 and Opus are never labelled lossless.
+  Polish hint normally shows the preferred format with a compact data estimate, names the
+  actual loaded format while a quality change is pending, and shows `Tryb zgodności · MP3`
+  on fallback; MP3 and Opus are never labelled lossless.
 - Source choice uses `audio.canPlayType` (no browser sniffing). A genuine startup
   load/decode failure falls back at most once to MP3 for the same track. Autoplay
   restrictions, voluntary cancellation (`AbortError`), ordinary buffering, network errors
@@ -62,10 +62,11 @@ Ogg Opus) and `audio/flac` (`.flac`).
 - `site/player.js` — playback/quality/fallback logic; accepts the audio element and does
   not touch the DOM. `site/app.js` binds DOM controls, the Polish quality hint/live region,
   error UI, volume and Media Session hooks.
-- `site/index.html`, `site/styles.css`, `site/artwork/` — static page and sRGB WebP
-  front-cover derivatives (`back.png` is not embedded; its palette and rhythm guide the
-  layout). `site/audio/` holds all 30 derivatives (10 each MP3, Opus, FLAC). `tools/serve.mjs`
-  is the local static server; `tools/encode-audio.mjs` is the manual media helper.
+- `site/index.html`, `site/styles.css`, `site/favicon.svg`, `site/artwork/` — static page, local
+  SVG favicon and sRGB WebP front-cover derivatives (`back.png` is not embedded; its palette
+  and rhythm guide the layout). `site/audio/` holds all 30 derivatives (10 each MP3, Opus,
+  FLAC). `tools/serve.mjs` is the local static server; `tools/encode-audio.mjs` is the manual
+  media helper.
 
 ## Tests
 

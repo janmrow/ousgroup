@@ -17,6 +17,7 @@ const buildTrack = (number, title, duration, mixMaster, bonus = false) => {
 export const album = {
   artist: 'Tech',
   title: '19:22',
+  year: 2026,
   tracks: [
     buildTrack(1, 'Parabola Lotu', 112.419342, 'Michos'),
     buildTrack(2, '3Bit', 311.761678, 'Tech'),

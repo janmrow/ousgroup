@@ -142,11 +142,6 @@ button {
   line-height: 1.4;
 }
 
-.album-total {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .cover {
   margin: 1.25rem auto 1.6rem;
   max-width: min(78vw, 34svh, 320px);
@@ -188,27 +183,77 @@ button {
   align-items: center;
   gap: 0.5rem;
   min-width: 0;
-  margin-left: auto;
+  min-inline-size: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
 }
 
 .quality-label {
+  padding: 0;
   color: var(--muted);
   font-size: 0.8125rem;
   line-height: 1.35;
   white-space: nowrap;
 }
 
-.quality-select {
-  min-height: 44px;
+.quality-toggle {
+  display: inline-flex;
+  align-items: stretch;
   max-width: 100%;
-  padding: 0.3rem 0.5rem;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 9px;
   background: var(--surface-raised);
-  color: var(--text);
-  font-size: 1rem;
-  line-height: 1.2;
+}
+
+.quality-option {
+  position: relative;
+  display: flex;
+  min-width: 0;
   cursor: pointer;
+}
+
+.quality-radio {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.quality-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+
+.quality-option:hover .quality-radio:not(:checked) + .quality-segment {
+  background: var(--hover);
+}
+
+.quality-radio:checked + .quality-segment {
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.quality-radio:focus-visible + .quality-segment {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .quality-hint {
@@ -708,21 +753,45 @@ input[type="range"]:focus-visible {
   }
 }
 
-@media (max-width: 340px) {
+@media (max-width: 480px) {
+  .quality-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 260px) {
+  .tracks-heading-row {
+    align-items: flex-start;
+  }
+
   .quality-control {
-    flex-wrap: wrap;
     width: 100%;
     margin-left: 0;
   }
 
-  .quality-label {
-    white-space: normal;
+  .quality-toggle {
+    width: 100%;
+    flex-direction: column;
   }
 
-  .quality-select {
+  .quality-option {
     width: 100%;
   }
 
+  .quality-segment {
+    width: 100%;
+  }
+}
+
+@media (max-width: 340px) {
   .transport-main {
     grid-template-columns: minmax(0, 1fr);
   }

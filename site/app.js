@@ -21,16 +21,16 @@ const liveRegion = document.querySelector('[data-live]');
 const volumeBox = document.querySelector('[data-volume-box]');
 const volumeInput = document.querySelector('[data-volume]');
 const muteButton = document.querySelector('[data-mute]');
-const albumTotalEl = document.querySelector('[data-album-total]');
-const qualitySelect = document.querySelector('[data-quality]');
+const qualityControl = document.querySelector('[data-quality]');
+const qualityInputs = [...document.querySelectorAll('input[name="quality"]')];
 const qualityHintEl = document.querySelector('[data-quality-hint]');
 
 const QUALITY_STORAGE_KEY = 'ousgroup.quality';
 const qualityLabels = { wysoka: 'Wysoka', bezstratna: 'Bezstratna' };
 const formatLabels = { opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
 const qualityDescriptions = {
-  wysoka: 'Bardzo dobra jakość · ok. 1,2 MB/min',
-  bezstratna: 'Oryginalna jakość · ok. 6 MB/min',
+  wysoka: 'Opus · ok. 1,2 MB/min',
+  bezstratna: 'FLAC · ok. 6 MB/min',
 };
 
 const normalizeQuality = (value) => (value === 'bezstratna' ? 'bezstratna' : 'wysoka');
@@ -64,7 +64,9 @@ const formatTime = (seconds) => {
 const trackLabel = (track) => (track.bonus ? `${track.title} (Bonus Track)` : track.title);
 
 const totalDuration = album.tracks.reduce((sum, track) => sum + track.duration, 0);
-albumTotalEl.textContent = formatTime(totalDuration);
+const albumMinutes = Math.round(totalDuration / 60);
+document.querySelector('.album-meta').textContent =
+  `OusGroup · ${album.year} · ${album.tracks.length} utworów · ${albumMinutes} min`;
 
 const trackRows = album.tracks.map((track, index) => {
   const item = document.createElement('li');
@@ -113,7 +115,7 @@ creditsList.replaceChildren(
 );
 
 const initialQuality = readQualityPreference();
-qualitySelect.value = initialQuality;
+for (const input of qualityInputs) input.checked = input.value === initialQuality;
 
 const player = createPlayer({
   audio,
@@ -122,14 +124,18 @@ const player = createPlayer({
   onChange: render,
 });
 
-qualitySelect.addEventListener('change', () => {
-  const next = normalizeQuality(qualitySelect.value);
+qualityControl.addEventListener('change', (event) => {
+  const input = event.target.closest('input[name="quality"]');
+  if (!input || !input.checked) return;
+  const next = normalizeQuality(input.value);
   saveQualityPreference(next);
   player.setQuality(next);
 });
 
-let dragging = false;
-let seekPointerChanged = false;
+let preview = null;
+let pointerGesture = null;
+const seekSource = (state) => `${state.selectedIndex}:${state.loadedQuality}:${state.actualFormat}`;
+const sameSeekSource = (source, state) => source === seekSource(state);
 let lastLiveKey = '';
 let lastPendingAnnouncement = '';
 let lastLiveWasPending = false;
@@ -282,19 +288,26 @@ function render(state) {
   const active = state.status === 'playing' || state.status === 'loading' || state.status === 'buffering';
   const focusWasInNotice = notice.contains(document.activeElement);
   const nextWasFocused = document.activeElement === nextButton;
+  const source = seekSource(state);
+  if (preview && (!state.canSeek || preview.source !== source)) {
+    preview = null;
+  }
+  if (pointerGesture && (!state.canSeek || pointerGesture.source !== source)) {
+    pointerGesture.stale = true;
+  }
 
   nowTitleEl.textContent = label;
   stateTextEl.textContent = stateText[state.status](track.number);
   transport.dataset.status = state.status;
 
   const quality = normalizeQuality(state.quality);
-  if (qualitySelect.value !== quality) qualitySelect.value = quality;
-  const source = qualityStatus(state);
+  for (const input of qualityInputs) input.checked = input.value === quality;
+  const qualityState = qualityStatus(state);
   let qualityHint = qualityDescriptions[quality];
-  if (source.active) {
-    if (source.pending) {
+  if (qualityState.active) {
+    if (qualityState.pending) {
       qualityHint = `Teraz: ${formatLabels[state.actualFormat]} · zmiana od następnego utworu`;
-    } else if (source.fallback) {
+    } else if (qualityState.fallback) {
       qualityHint = 'Tryb zgodności · MP3';
     }
   }
@@ -319,16 +332,16 @@ function render(state) {
 
   const durationForDisplay = state.duration ?? track.duration;
   totalEl.textContent = formatTime(durationForDisplay);
-  const shownTime = dragging ? Number(seekInput.value) : state.currentTime;
+  const shownTime = preview ? preview.value : state.currentTime;
   elapsedEl.textContent = formatTime(shownTime);
 
   if (state.canSeek) {
     seekInput.disabled = false;
     seekInput.max = String(state.duration);
-    if (!dragging) {
+    if (!preview) {
       seekInput.value = String(Math.min(state.duration, Math.max(0, state.currentTime)));
     }
-    const value = Number(seekInput.value);
+    const value = preview ? preview.value : Number(seekInput.value);
     const pct = state.duration > 0 ? Math.min(100, Math.max(0, (value / state.duration) * 100)) : 0;
     seekInput.style.setProperty('--fill', `${pct}%`);
     seekInput.setAttribute('aria-valuetext', `${formatTime(shownTime)} z ${formatTime(durationForDisplay)}`);
@@ -382,38 +395,121 @@ function render(state) {
   updateMediaSession(state, track);
 }
 
-function onSeekInput() {
-  if (seekInput.disabled) return;
-  const value = Number(seekInput.value);
-  if (Number.isFinite(value)) player.seek(value);
+function commitPreview() {
+  if (!preview) return;
+  const { value, source } = preview;
+  const state = player.getState();
+  preview = null;
+  if (!state.canSeek || !sameSeekSource(source, state)) {
+    render(state);
+    return;
+  }
+  player.seek(value);
+  render(player.getState());
 }
 
-seekInput.addEventListener('pointerdown', () => {
-  dragging = true;
-  seekPointerChanged = false;
-});
-const endDrag = () => {
-  if (!dragging) return;
-  dragging = false;
-  render(player.getState());
-};
-window.addEventListener('pointerup', endDrag);
-window.addEventListener('pointercancel', endDrag);
-window.addEventListener('blur', endDrag);
-seekInput.addEventListener('input', () => {
-  seekPointerChanged = true;
-  onSeekInput();
-});
-seekInput.addEventListener('change', onSeekInput);
-seekInput.addEventListener('click', (event) => {
-  if (seekInput.disabled || seekPointerChanged) return;
+function discardPreview() {
+  preview = null;
+  if (pointerGesture) pointerGesture.stale = true;
+}
+
+function onSeekInput() {
+  if (seekInput.disabled) return;
   const state = player.getState();
-  if (!state.canSeek || !state.duration) return;
-  const rect = seekInput.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-  player.seek(ratio * state.duration);
+  if (!state.canSeek) return;
+  const value = Number(seekInput.value);
+  if (!Number.isFinite(value)) return;
+  if (pointerGesture) {
+    if (pointerGesture.stale || !sameSeekSource(pointerGesture.source, state)) {
+      pointerGesture.stale = true;
+      preview = null;
+      render(state);
+      return;
+    }
+    pointerGesture.hadInput = true;
+    preview = { value, source: pointerGesture.source };
+  } else {
+    preview = { value, source: seekSource(state) };
+  }
+  render(state);
+}
+
+function onSeekChange() {
+  if (!preview) return;
+  const state = player.getState();
+  if (!state.canSeek || !sameSeekSource(preview.source, state)) {
+    preview = null;
+    render(state);
+    return;
+  }
+  commitPreview();
+}
+
+function endPointerGesture(event) {
+  if (!pointerGesture) return;
+  if (
+    event &&
+    event.pointerId !== undefined &&
+    pointerGesture.pointerId !== undefined &&
+    event.pointerId !== pointerGesture.pointerId
+  ) {
+    return;
+  }
+  const gesture = pointerGesture;
+  pointerGesture = null;
+  if (gesture.stale) {
+    preview = null;
+    return;
+  }
+  if (gesture.hadInput && preview) {
+    commitPreview();
+    return;
+  }
+  preview = null;
+  render(player.getState());
+}
+
+function cancelPointerGesture(event) {
+  if (!pointerGesture) return;
+  if (
+    event &&
+    event.pointerId !== undefined &&
+    pointerGesture.pointerId !== undefined &&
+    event.pointerId !== pointerGesture.pointerId
+  ) {
+    return;
+  }
+  discardPreview();
+  pointerGesture = null;
+  render(player.getState());
+}
+
+function cancelSeekPreview() {
+  if (!preview && !pointerGesture) return;
+  discardPreview();
+  pointerGesture = null;
+  render(player.getState());
+}
+
+seekInput.addEventListener('pointerdown', (event) => {
+  if (seekInput.disabled) return;
+  if (event.isPrimary === false) return;
+  if (event.button !== undefined && event.button !== 0) return;
+  const state = player.getState();
+  if (!state.canSeek) return;
+  pointerGesture = {
+    pointerId: event.pointerId,
+    source: seekSource(state),
+    hadInput: false,
+    stale: false,
+  };
 });
+window.addEventListener('pointerup', endPointerGesture);
+window.addEventListener('pointercancel', cancelPointerGesture);
+window.addEventListener('blur', cancelSeekPreview);
+seekInput.addEventListener('blur', cancelSeekPreview);
+seekInput.addEventListener('input', onSeekInput);
+seekInput.addEventListener('change', onSeekChange);
 seekInput.addEventListener('keydown', (event) => {
   if (seekInput.disabled) return;
   const state = player.getState();
@@ -448,7 +544,32 @@ seekInput.addEventListener('keydown', (event) => {
       return;
   }
   event.preventDefault();
+  const hadPreview = Boolean(preview || pointerGesture);
+  if (hadPreview) discardPreview();
   player.seek(target);
+  if (hadPreview) render(player.getState());
+});
+
+const isInteractiveTarget = (target) => {
+  if (!(target instanceof Element)) return false;
+  if (target.isContentEditable) return true;
+  return Boolean(
+    target.closest(
+      'a[href], area[href], button, input, select, textarea, summary, label, [contenteditable], ' +
+        '[role="button"], [role="link"], [role="slider"], [role="radio"], [role="checkbox"], ' +
+        '[role="switch"], [role="tab"], [role="menuitem"], [role="option"], [tabindex]:not([tabindex="-1"])',
+    ),
+  );
+};
+
+document.addEventListener('keydown', (event) => {
+  if (event.code !== 'Space' && event.key !== ' ') return;
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (event.isComposing || event.defaultPrevented) return;
+  if (isInteractiveTarget(event.target)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  player.toggle();
 });
 
 playButton.addEventListener('click', () => player.toggle());
@@ -457,11 +578,10 @@ nextButton.addEventListener('click', () => player.next());
 retryButton.addEventListener('click', () => player.retry());
 restartButton.addEventListener('click', () => player.playTrack(0));
 
-tracklist.addEventListener('click', (event) => {
-  const row = event.target.closest('[data-track-index]');
-  if (!row) return;
-  player.activateTrack(Number(row.dataset.trackIndex));
-});
+for (let index = 0; index < trackRows.length; index += 1) {
+  const { button } = trackRows[index];
+  button.addEventListener('click', () => player.activateTrack(index));
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') player.sync();

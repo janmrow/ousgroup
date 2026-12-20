@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>OUS</title>
+  <rect width="64" height="64" rx="12" fill="#072125"/>
+  <g fill="none" stroke-width="6" stroke-linejoin="round" stroke-linecap="square">
+    <ellipse cx="14" cy="32" rx="5.5" ry="9" stroke="#ff8a3d"/>
+    <path d="M29 23v13a5.5 5.5 0 0 0 11 0V23" stroke="#f7ead7"/>
+    <path d="M56 23H49v9h7v9H49" stroke="#f7ead7"/>
+  </g>
+</svg>
