@@ -134,7 +134,6 @@ qualityControl.addEventListener('change', (event) => {
 
 let preview = null;
 let pointerGesture = null;
-let suppressClick = false;
 const seekSource = (state) => `${state.selectedIndex}:${state.loadedQuality}:${state.actualFormat}`;
 const sameSeekSource = (source, state) => source === seekSource(state);
 let lastLiveKey = '';
@@ -405,7 +404,6 @@ function commitPreview() {
     render(state);
     return;
   }
-  suppressClick = true;
   player.seek(value);
   render(player.getState());
 }
@@ -481,7 +479,6 @@ function cancelPointerGesture(event) {
   ) {
     return;
   }
-  suppressClick = true;
   discardPreview();
   pointerGesture = null;
   render(player.getState());
@@ -489,7 +486,6 @@ function cancelPointerGesture(event) {
 
 function cancelSeekPreview() {
   if (!preview && !pointerGesture) return;
-  suppressClick = true;
   discardPreview();
   pointerGesture = null;
   render(player.getState());
@@ -501,7 +497,6 @@ seekInput.addEventListener('pointerdown', (event) => {
   if (event.button !== undefined && event.button !== 0) return;
   const state = player.getState();
   if (!state.canSeek) return;
-  suppressClick = false;
   pointerGesture = {
     pointerId: event.pointerId,
     source: seekSource(state),
@@ -515,25 +510,6 @@ window.addEventListener('blur', cancelSeekPreview);
 seekInput.addEventListener('blur', cancelSeekPreview);
 seekInput.addEventListener('input', onSeekInput);
 seekInput.addEventListener('change', onSeekChange);
-seekInput.addEventListener('click', (event) => {
-  if (seekInput.disabled) return;
-  if (suppressClick) {
-    suppressClick = false;
-    return;
-  }
-  if (event.isTrusted) return;
-  const state = player.getState();
-  if (!state.canSeek || !state.duration) return;
-  const rect = seekInput.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  if (!Number.isFinite(event.clientX) || event.clientX < rect.left || event.clientX > rect.right) {
-    return;
-  }
-  const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-  preview = null;
-  player.seek(ratio * state.duration);
-  render(player.getState());
-});
 seekInput.addEventListener('keydown', (event) => {
   if (seekInput.disabled) return;
   const state = player.getState();
@@ -569,10 +545,7 @@ seekInput.addEventListener('keydown', (event) => {
   }
   event.preventDefault();
   const hadPreview = Boolean(preview || pointerGesture);
-  if (hadPreview) {
-    suppressClick = true;
-    discardPreview();
-  }
+  if (hadPreview) discardPreview();
   player.seek(target);
   if (hadPreview) render(player.getState());
 });

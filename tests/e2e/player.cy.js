@@ -192,8 +192,8 @@ function formatClock(seconds) {
 }
 
 // Synthetic pointer-drag preview: pointerdown, then value+input per step
-// (no release yet). Real-pointer behaviour is covered separately by the
-// Cypress click tap test, since synthetic events omit native range defaults.
+// (no release yet). Synthetic events omit native range defaults, and
+// trusted-pointer behaviour is verified separately (CDP), not here.
 function dispatchSeekPreview(values) {
   cy.get('[data-seek]').then(($seek) => {
     const el = $seek.get(0);
@@ -232,9 +232,11 @@ function dispatchSeekPreview(values) {
   });
 }
 
-// Release completing a preview: pointerup, change and click at the same
-// final target, in native order. A correct player commits exactly once
-// across whichever of these it listens to.
+// Release completing a preview: pointerup, then change at the same final
+// target, in native order. A correct player commits exactly once across
+// both. No click is dispatched: a synthetic click must not be able to
+// commit via coordinates, so the write asserted by callers can only have
+// come from the pointerup/change path.
 function finishSeekGesture() {
   cy.get('[data-seek]').then(($seek) => {
     const el = $seek.get(0);
@@ -260,7 +262,6 @@ function finishSeekGesture() {
       }),
     );
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
-    el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, clientX, clientY }));
   });
 }
 
@@ -269,12 +270,38 @@ function completeSeekTo(seconds) {
   finishSeekGesture();
 }
 
-// Assistive/scripted adjustment: value + input + change with NO pointerdown.
+// Bare synthetic click at the far right of the range: coordinates only —
+// no value change, no input/change, no pointerdown. This is what a
+// Cypress .click('right') delivers. With the coordinate-click fallback
+// removed it must write nothing; the positive commit path is value +
+// input + change (assistiveSeekTo below).
+function dispatchBareSyntheticClick() {
+  cy.get('[data-seek]').then(($seek) => {
+    const el = $seek.get(0);
+    const win = el.ownerDocument.defaultView;
+    const rect = el.getBoundingClientRect();
+    el.dispatchEvent(
+      new win.MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + rect.width * 0.9,
+        clientY: rect.top + 5,
+      }),
+    );
+  });
+}
+
+// Assistive/scripted adjustment: value + input + change with NO
+// pointerdown and NO click. A function value is resolved against the
+// live audio element at dispatch time (see dispatchSeekPreview), so
+// duration-relative targets stay correct inside the command queue.
 function assistiveSeekTo(seconds) {
   cy.get('[data-seek]').then(($seek) => {
     const el = $seek.get(0);
     const win = el.ownerDocument.defaultView;
-    el.value = String(seconds);
+    const audio = el.ownerDocument.querySelector('#audio');
+    const target = typeof seconds === 'function' ? seconds(audio) : seconds;
+    el.value = String(target);
     el.dispatchEvent(new win.Event('input', { bubbles: true }));
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
   });
@@ -521,7 +548,7 @@ describe('album player Tech – 19:22', () => {
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
   });
 
-  it('seek from ended on the last track: pointer preview and commit move to paused on the same track with exactly one write, no advance or error', () => {
+  it('seek from ended on the last track: synthetic pointer preview and commit move to paused on the same track with exactly one write, no advance or error', () => {
     clickTrack(9);
     expectPlayingAudio(/\/ousgroup\/audio\/10\.(ogg|mp3)/);
     seekNearEnd();
@@ -573,7 +600,7 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-elapsed]').should('have.text', '0:30');
   });
 
-  it('time slider works with keyboard and mouse once a finite duration is available', () => {
+  it('time slider works with keyboard and with scripted range input+change once a finite duration is available', () => {
     clickTrack(0);
     expectPlayingAudio(/\/ousgroup\/audio\/01\.(ogg|mp3)/);
     cy.get('[data-seek]').should('not.be.disabled');
@@ -599,10 +626,12 @@ describe('album player Tech – 19:22', () => {
     });
 
     cy.get('[data-seek]').should('not.be.disabled');
-    cy.get('[data-seek]').click('right');
+    // Scripted adjustment (value + input + change, no pointer/click) —
+    // not a mouse tap: Cypress synthetic clicks do not seek natively.
+    assistiveSeekTo((audio) => Math.floor(audio.duration * 0.75));
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('paused'), 'still paused').to.eq(true);
-      expect($audio.prop('currentTime'), 'mouse seek').to.be.gt($audio.prop('duration') * 0.5);
+      expect($audio.prop('currentTime'), 'scripted input+change seek past halfway').to.be.gt($audio.prop('duration') * 0.5);
     });
 
     cy.get('[data-play-toggle]').click();
@@ -614,30 +643,52 @@ describe('album player Tech – 19:22', () => {
     });
   });
 
-  it('seek tap (real pointer): one tap commits exactly one media write to the tapped position and stays paused', () => {
+  it('seek commit via range input+change only (synthetic, no pointer, no click): a bare synthetic click writes nothing, value+input+change commits exactly once and stays paused', () => {
     clickTrack(0);
     expectPlayingAudio(/\/ousgroup\/audio\/01\.(ogg|mp3)/);
     pauseAfterProgress();
     instrumentSeeks();
 
-    let durationAtTap = 0;
+    let durationAtSeek = 0;
+    let pausedAt = 0;
+    let srcAtPause = '';
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('paused'), 'paused').to.eq(true);
-      expect($audio.prop('currentTime'), 'progress before tap').to.be.gt(0.5);
-      durationAtTap = $audio.prop('duration');
-      expect(Number.isFinite(durationAtTap) && durationAtTap > 1, 'finite duration').to.eq(true);
+      expect($audio.prop('currentTime'), 'progress before seek').to.be.gt(0.5);
+      durationAtSeek = $audio.prop('duration');
+      pausedAt = $audio.prop('currentTime');
+      srcAtPause = $audio.prop('currentSrc');
+      expect(Number.isFinite(durationAtSeek) && durationAtSeek > 1, 'finite duration').to.eq(true);
     });
 
+    // Negative phase: coordinates alone, with no value/input/change, must
+    // not seek. This guards against a click-coordinate fallback masking a
+    // broken native commit path — that fallback turned exactly this
+    // gesture into a media write (and hid duplicate 62,62 writes).
     clearSeekWrites();
-    // Real Cypress pointer click on the far right of the range: this is the
-    // gesture that produced two identical writes (62, 62) on the old path.
-    cy.get('[data-seek]').click('right');
+    dispatchBareSyntheticClick();
     cy.get('#audio').should(($audio) => {
+      expect($audio.get(0).__seekWrites, 'bare synthetic click writes nothing').to.have.length(0);
+      expect($audio.prop('currentTime'), 'bare synthetic click does not move position').to.be.closeTo(pausedAt, 0.35);
+      expect($audio.prop('currentSrc'), 'same source after bare synthetic click').to.eq(srcAtPause);
+      expect($audio.prop('paused'), 'still paused after bare synthetic click').to.eq(true);
+    });
+
+    // Positive phase: the actual range commit path — set value, fire
+    // input, then change. No pointer events and no click are dispatched,
+    // so only the input/change path can produce the write asserted here.
+    assistiveSeekTo((audio) => Math.floor(audio.duration * 0.9));
+    cy.get('#audio').should(($audio) => {
+      const target = Math.floor(durationAtSeek * 0.9);
       const writes = $audio.get(0).__seekWrites;
-      expect(writes, 'exactly one media write for one tap').to.have.length(1);
-      expect(writes[0], 'tap seek lands past 80% of the track').to.be.gt(durationAtTap * 0.8);
-      expect($audio.prop('currentTime'), 'media position follows the single write').to.be.closeTo(writes[0], 0.6);
-      expect($audio.prop('paused'), 'tap seek while paused stays paused').to.eq(true);
+      expect(writes, 'exactly one media write for one input+change commit').to.have.length(1);
+      expect(writes[0], 'commit lands at the set range value').to.be.closeTo(target, 0.6);
+      expect($audio.prop('currentTime'), 'media position follows the single write').to.be.closeTo(target, 0.6);
+      expect($audio.prop('currentSrc'), 'same source after commit').to.eq(srcAtPause);
+      expect($audio.prop('paused'), 'commit while paused stays paused').to.eq(true);
+    });
+    cy.get('[data-seek]').should(($seek) => {
+      expect(Number($seek.prop('value')), 'slider reflects committed position').to.be.closeTo(Math.floor(durationAtSeek * 0.9), 1);
     });
   });
 
@@ -859,7 +910,7 @@ describe('album player Tech – 19:22', () => {
     });
   });
 
-  it('seek no-op: tapping the current position again writes nothing and stays paused', () => {
+  it('seek no-op: re-committing the current position via synthetic pointer preview + release writes nothing and stays paused', () => {
     clickTrack(0);
     expectPlayingAudio(/\/ousgroup\/audio\/01\.(ogg|mp3)/);
     pauseAfterProgress();
@@ -1329,8 +1380,9 @@ describe('album player Tech – 19:22', () => {
     expectPlayingAudio(/\/audio\/01\.flac$/);
 
     // Risk 9 for FLAC (mirrors the Opus slider test's last part, without
-    // duplicating its keyboard seek): real progress, a mid-file seek while
-    // paused, then resume keeps the FLAC source and the seeked position.
+    // duplicating its keyboard seek): real progress, a mid-file scripted
+    // seek (range value + input + change, no pointer/click) while paused,
+    // then resume keeps the FLAC source and the seeked position.
     cy.get('[data-seek]').should('not.be.disabled');
     let flacSrc = '';
     let seekedTo = 0;
@@ -1345,7 +1397,7 @@ describe('album player Tech – 19:22', () => {
       expect($audio.prop('paused'), 'paused').to.eq(true);
       expect($audio.prop('currentSrc'), 'paused FLAC source').to.eq(flacSrc);
     });
-    cy.get('[data-seek]').click('right');
+    assistiveSeekTo((audio) => Math.floor(audio.duration * 0.75));
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('paused'), 'still paused after seek').to.eq(true);
       expect($audio.prop('currentTime'), 'FLAC seek past halfway').to.be.gt(
