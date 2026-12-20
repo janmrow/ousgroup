@@ -24,12 +24,14 @@ permissions: never run a command a local profile does not support.
   distinguishing a correct implementation from a plausible fault. It may edit
   only `tests/` (including subdirectories), without staging, loading
   `ponytail` when writing tests. It never changes product or configuration
-  and never weakens an assertion to get green. There is no test runner in this
-  repository yet: developer runs test commands and returns the exact command,
-  exit code, relevant output, and SHA to tester. When a runner is chosen, add
-  a precise permission plus a matching `check.mjs` control separately; never
-  grant general node, npm, or shell access. A test runner executes repository
-  code, so its permission is not a system sandbox.
+  and never weakens an assertion to get green. The repository tests run
+  through `npm test` (unit tests via `node --test` plus Cypress in Electron);
+  developer runs test commands and returns the exact command, exit code,
+  relevant output, and SHA to tester. Tester has no test-runner or general
+  shell permission: any new runner permission must be added precisely with a
+  matching `check.mjs` control separately; never grant general node, npm, or
+  shell access. A test runner executes repository code, so its permission is
+  not a system sandbox.
 - `ux` is read-only. For listener-visible changes it loads
   `impeccable-ousgroup`, reads `PRODUCT.md` and needed references, and before
   code gives one direction with measurable criteria. After implementation it
@@ -83,18 +85,18 @@ runs experiments that change production code, in a disposable copy. Add no
 mutation framework, coverage thresholds, artificial timing expectations, or
 tests written only for a counter.
 
-Future player test sketch (not implemented yet): the listener plays A,
-then quickly selects B. B starts playing, then A's late `play()` rejection
-arrives. B must stay active, its control must still stop it, and no A error
-may appear. A real rejection for the current B is different and requires a
-message and retry. Asserting only a CSS class or a `play()` call count is too
-weak: control event order in a logic test, and check genuine media behaviour
-separately in a browser.
+The stale-rejection player regression is implemented in
+`tests/unit/player.test.mjs`: the listener plays A, then quickly selects B. B
+starts playing, then A's late `play()` rejection arrives. B stays active, its
+control still stops it, and no A error appears. A real rejection for the
+current B is different and requires a message and retry. Asserting only a CSS
+class or a `play()` call count is too weak: assert control event order in a
+logic test, and check genuine media behaviour separately in a browser.
 
-For the future player, separate evidence from logic tests, real browser
-audio, and manual listening on a device. Remember no autoplay, keyboard use,
-visible focus, network loss, wrong source, and paths under `/ousgroup/`.
-Choose checks per change; never confirm listening from DOM events alone.
+For player changes, separate evidence from logic tests, real browser audio,
+and manual listening on a device. Remember no autoplay, keyboard use, visible
+focus, network loss, wrong source, and paths under `/ousgroup/`. Choose checks
+per change; never confirm listening from DOM events alone.
 
 ## Integration and verdicts
 

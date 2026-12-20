@@ -212,6 +212,7 @@ button {
 }
 
 .quality-hint {
+  min-height: 1.35em;
   margin: 0.35rem 0 0;
   color: var(--muted);
   font-size: 0.8125rem;

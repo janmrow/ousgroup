@@ -1,18 +1,22 @@
 // Manual media helper: derives site/audio/NN.ogg (Opus) and NN.flac from WAV masters.
-// Not used by npm test or deployment; original masters stay outside the repository.
+// Usage: node tools/encode-audio.mjs <masters-dir> [output-dir]
+// Refuses to overwrite existing outputs; defaults to site/audio. Not used by
+// npm test or deployment; original masters stay outside the repository.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { album } from '../site/album.js';
 
-const mastersDir = resolve(process.argv[2] ?? '');
-if (!process.argv[2] || !existsSync(mastersDir)) {
-  console.error('Usage: node tools/encode-audio.mjs <masters-dir>');
+const [mastersArg, outputArg] = process.argv.slice(2);
+const mastersDir = resolve(mastersArg ?? '');
+if (!mastersArg || !existsSync(mastersDir)) {
+  console.error('Usage: node tools/encode-audio.mjs <masters-dir> [output-dir]');
   process.exit(1);
 }
 
-const audioDir = resolve('site/audio');
+const audioDir = resolve(outputArg ?? 'site/audio');
+mkdirSync(audioDir, { recursive: true });
 const run = (command, args) =>
   execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 

@@ -27,9 +27,10 @@ const qualityHintEl = document.querySelector('[data-quality-hint]');
 
 const QUALITY_STORAGE_KEY = 'ousgroup.quality';
 const qualityLabels = { wysoka: 'Wysoka', bezstratna: 'Bezstratna' };
+const formatLabels = { opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
 const qualityDescriptions = {
-  wysoka: 'Bardzo dobra jakość · mniej danych',
-  bezstratna: 'Oryginalna jakość · więcej danych',
+  wysoka: 'Bardzo dobra jakość · ok. 1,2 MB/min',
+  bezstratna: 'Oryginalna jakość · ok. 6 MB/min',
 };
 
 const normalizeQuality = (value) => (value === 'bezstratna' ? 'bezstratna' : 'wysoka');
@@ -225,10 +226,14 @@ function qualityStatus(state) {
 
 function announce(state, track, label) {
   const quality = qualityStatus(state);
-  const pendingKey = quality.pending ? `${state.quality}:${state.loadedQuality}` : '';
+  const actualFormat = formatLabels[state.actualFormat];
+  const pendingKey = quality.pending
+    ? `${state.quality}:${state.loadedQuality}:${state.actualFormat}`
+    : '';
   if (pendingKey && pendingKey !== lastPendingAnnouncement) {
     lastPendingAnnouncement = pendingKey;
-    liveRegion.textContent = `Jakość ${qualityLabels[normalizeQuality(state.quality)]} od następnego utworu.`;
+    const current = actualFormat ? `Teraz: ${actualFormat}. ` : '';
+    liveRegion.textContent = `${current}Jakość ${qualityLabels[normalizeQuality(state.quality)]} od następnego utworu.`;
     return;
   }
   if (!quality.pending) lastPendingAnnouncement = '';
@@ -283,10 +288,8 @@ function render(state) {
   const source = qualityStatus(state);
   let qualityHint = qualityDescriptions[quality];
   if (source.active) {
-    if (source.pending && source.fallback) {
-      qualityHint = 'Tryb zgodności · MP3. Zmiana od następnego utworu';
-    } else if (source.pending) {
-      qualityHint = 'Zmiana od następnego utworu';
+    if (source.pending) {
+      qualityHint = `Teraz: ${formatLabels[state.actualFormat]} · zmiana od następnego utworu`;
     } else if (source.fallback) {
       qualityHint = 'Tryb zgodności · MP3';
     }

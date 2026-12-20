@@ -31,14 +31,13 @@ export class FakeAudio extends EventTarget {
     return this.canPlayTypeResults[mime] ?? '';
   }
 
-  // support('opus'|'flac'|'mp3', '' | 'maybe' | 'probably')
+  // support('opus'|'flac'|'mp3', '' | 'maybe' | 'probably') — the format
+  // names player.js uses; no alias probing.
   support(format, result) {
     const mime = {
       opus: 'audio/ogg; codecs="opus"',
-      ogg: 'audio/ogg; codecs="opus"',
       flac: 'audio/flac',
       mp3: 'audio/mpeg',
-      mpeg: 'audio/mpeg',
     }[format];
     if (mime) this.canPlayTypeResults[mime] = result;
   }

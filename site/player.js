@@ -278,10 +278,8 @@ export function createPlayer({
     emit();
   };
 
-  const onMediaError = () => {
-    if (destroyed || switching) return;
-    const mediaError = audio.error;
-    if (!mediaError) return;
+  const handleMediaError = (mediaError) => {
+    if (destroyed || switching || !mediaError) return;
     if (isCodecError(mediaError) && canFallbackToMp3()) {
       switchToMp3(wantsPlay);
       return;
@@ -307,7 +305,7 @@ export function createPlayer({
     waiting: onWaiting,
     pause: onPause,
     ended: onEnded,
-    error: onMediaError,
+    error: () => handleMediaError(audio.error),
     seeked: onSeeked,
   };
   for (const [type, listener] of Object.entries(listeners)) {
@@ -473,11 +471,7 @@ export function createPlayer({
     if (destroyed) return;
     syncTiming();
     if (audio.error) {
-      attempt += 1;
-      wantsPlay = false;
-      status = 'error';
-      error = mediaErrorText(audio.error);
-      emit();
+      handleMediaError(audio.error);
       return;
     }
     if (audio.ended && (status === 'playing' || status === 'buffering')) {
@@ -489,6 +483,7 @@ export function createPlayer({
       status = 'paused';
     } else if (status === 'paused' && !audio.paused) {
       wantsPlay = true;
+      started = true;
       status = 'playing';
       error = null;
     }

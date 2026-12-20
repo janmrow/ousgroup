@@ -1,7 +1,9 @@
 // E2E on real audio files: no stubbing of play()/pause().
 // The only network stubs (404) concern only the file-error/fallback tests.
-// Default quality is Wysoka: published expectations below therefore accept
-// the Opus primary (.ogg) or its MP3 fallback (.mp3), never FLAC.
+// Opus/FLAC-primary tests assert canPlayType first and then demand the exact
+// primary extension, so an unintended MP3 fallback cannot satisfy them.
+// Track-navigation tests accept the MP3 compatibility fallback: that
+// compatibility is the behaviour under test there.
 
 const TITLES = [
   'Parabola Lotu',
@@ -55,115 +57,24 @@ function expectPausedAudio(srcPart) {
   });
 }
 
-// --- Quality control helpers -------------------------------------------------
-// Resilient to the exact widget (select / radio group / button group): the
-// control must be labelled with Jakość; options are the Polish labels in the
-// brief. If the developer picks a different widget shape, adapt only these.
-function normalizeQualityLabel(text) {
-  const t = (text || '').replace(/\s+/g, ' ').trim();
-  if (/bezstrat|lossless/i.test(t)) return 'Bezstratna';
-  if (/wysok|high/i.test(t)) return 'Wysoka';
-  return t;
-}
-
-function labelOfNode(node) {
-  return (
-    (node.labels && node.labels[0] && node.labels[0].textContent) ||
-    node.getAttribute('aria-label') ||
-    node.textContent ||
-    node.value ||
-    ''
-  );
-}
-
-function findQualityControlEl(root) {
-  const candidates = root.querySelectorAll(
-    'select, [role="combobox"], [role="radiogroup"], [role="group"], fieldset',
-  );
-  for (const el of candidates) {
-    const name = [
-      el.getAttribute('aria-label') || '',
-      (el.labels && el.labels[0] && el.labels[0].textContent) || '',
-      (el.querySelector('legend') && el.querySelector('legend').textContent) || '',
-      el.tagName === 'SELECT' ? '' : el.textContent || '',
-    ].join(' ');
-    if (/Jakość/.test(name)) return el;
-  }
-  return root.querySelector('select, [role="combobox"]');
-}
-
-function qualityOptionTexts(el) {
-  if (!el) return [];
-  if (el.tagName === 'SELECT') {
-    return Array.from(el.options).map((o) => normalizeQualityLabel(o.textContent));
-  }
-  const texts = Array.from(
-    el.querySelectorAll('label, button, input[type="radio"], [role="radio"], [role="button"]'),
-  ).map((n) => normalizeQualityLabel(labelOfNode(n))).filter(Boolean);
-  return [...new Set(texts)];
-}
-
-function selectedQualityText(el) {
-  if (!el) return '';
-  if (el.tagName === 'SELECT') {
-    const opt = el.options[el.selectedIndex];
-    return opt ? normalizeQualityLabel(opt.textContent) : '';
-  }
-  const checked = el.querySelector('input[type="radio"]:checked, [role="radio"][aria-checked="true"]');
-  if (checked) return normalizeQualityLabel(labelOfNode(checked));
-  const pressed = el.querySelector('[aria-pressed="true"], [aria-current="true"]');
-  if (pressed) return normalizeQualityLabel(labelOfNode(pressed));
-  return '';
-}
-
+// --- Quality control: the app has one native select. ------------------------
 function selectQuality(label) {
-  cy.get('body').then(($body) => {
-    const el = findQualityControlEl($body.get(0));
-    expect(el, 'quality control labelled Jakość').to.not.eq(null);
-    if (el.tagName === 'SELECT') {
-      cy.wrap(el).select(label);
-      return;
-    }
-    const nodes = Array.from(
-      el.querySelectorAll('label, button, input[type="radio"], [role="radio"], [role="button"]'),
-    );
-    const match = nodes.find((n) => normalizeQualityLabel(labelOfNode(n)) === label);
-    expect(match, `quality option ${label}`).to.not.eq(undefined);
-    cy.wrap(match).click();
-  });
+  const value = label === 'Bezstratna' ? 'bezstratna' : 'wysoka';
+  cy.get('[data-quality]').select(label).should('have.value', value);
 }
 
-function expectSelectedQuality(expected) {
-  cy.get('body').should(($body) => {
-    const el = findQualityControlEl($body.get(0));
-    expect(el, 'quality control labelled Jakość').to.not.eq(null);
-    expect(selectedQualityText(el), 'selected quality').to.eq(expected);
-  });
+function expectQuality(value) {
+  cy.get('[data-quality]').should('have.value', value);
 }
 
-function audioCaps(win) {
-  const probe = win.document.createElement('audio');
-  return {
-    opus: probe.canPlayType('audio/ogg; codecs="opus"'),
-    flac: probe.canPlayType('audio/flac'),
-    mp3: probe.canPlayType('audio/mpeg'),
-  };
-}
-
-// Preferred extension for a quality in THIS browser: primary when its
-// canPlayType is non-empty, otherwise the MP3 fallback.
-function expectCurrentSrcExt(qualityLabel, trackNumber, paused = false) {
+// Precondition for the exact-primary tests: fail loudly (not via an MP3
+// fallback) when this browser cannot play the primary format at all.
+function expectCanPlay(mime) {
   cy.window().then((win) => {
-    const caps = audioCaps(win);
-    const ext = qualityLabel === 'Bezstratna'
-      ? (caps.flac ? 'flac' : 'mp3')
-      : (caps.opus ? 'ogg' : 'mp3');
-    cy.get('#audio').should(($audio) => {
-      expect($audio.prop('currentSrc'), 'currentSrc').to.match(
-        new RegExp(`/audio/${trackNumber}\\.${ext}$`),
-      );
-      expect($audio.prop('paused'), 'paused').to.eq(paused);
-    });
+    expect(
+      win.document.createElement('audio').canPlayType(mime),
+      `precondition: canPlayType ${mime}`,
+    ).to.not.eq('');
   });
 }
 
@@ -239,14 +150,12 @@ describe('album player Tech – 19:22', () => {
   it('first keyboard play plays the default Wysoka format (Opus in Electron); pause keeps position, resume continues', () => {
     // Environment precondition: without native Opus this test cannot
     // distinguish "default Wysoka" from an MP3-only player.
-    cy.window().then((win) => {
-      const caps = audioCaps(win);
-      expect(caps.opus, 'precondition: Electron canPlayType opus').to.not.eq('');
-      expect(caps.flac, 'precondition: Electron canPlayType flac').to.not.eq('');
-    });
+    expectCanPlay('audio/ogg; codecs="opus"');
     cy.get('[data-play-toggle]').focus().type('{enter}');
 
-    expectCurrentSrcExt('Wysoka', '01');
+    // Exact primary: an unintended MP3 fallback must not satisfy this test.
+    // Actual time progression is asserted below.
+    expectPlayingAudio(/\/audio\/01\.ogg$/);
     cy.get('@media.all').should('have.length.greaterThan', 0);
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
 
@@ -414,17 +323,19 @@ describe('album player Tech – 19:22', () => {
 
   it('quality control: exactly Wysoka and Bezstratna, Wysoka by default, changing it before playback makes no audio request', () => {
     cy.get('@media.all').should('have.length', 0);
-    cy.get('body').should(($body) => {
-      const el = findQualityControlEl($body.get(0));
-      expect(el, 'quality control labelled Jakość').to.not.eq(null);
-      const options = qualityOptionTexts(el);
-      expect(options, 'exactly two quality options').to.have.length(2);
-      expect(options).to.include.members(['Wysoka', 'Bezstratna']);
+    cy.get('[data-quality]').should(($el) => {
+      expect(accessibleName($el), 'quality control accessible name').to.eq('Jakość dźwięku');
     });
-    expectSelectedQuality('Wysoka');
+    cy.get('[data-quality] option').should('have.length', 2);
+    cy.get('[data-quality] option').then(($options) => {
+      expect($options.map((_, o) => o.textContent.trim()).get()).to.deep.eq(['Wysoka', 'Bezstratna']);
+      expect($options.map((_, o) => o.value).get()).to.deep.eq(['wysoka', 'bezstratna']);
+    });
+    expectQuality('wysoka');
+    cy.get('[data-quality-hint]').should('have.text', 'Bardzo dobra jakość · ok. 1,2 MB/min');
 
-    selectQuality('Bezstratna');
-    expectSelectedQuality('Bezstratna');
+    cy.get('[data-quality]').select('Bezstratna').should('have.value', 'bezstratna');
+    cy.get('[data-quality-hint]').should('have.text', 'Oryginalna jakość · ok. 6 MB/min');
 
     cy.get('@media.all').should('have.length', 0);
     cy.get('#audio').should(($audio) => {
@@ -435,14 +346,14 @@ describe('album player Tech – 19:22', () => {
   });
 
   it('quality: Bezstratna before first play plays FLAC with progress and seek, persists across reload, and an invalid stored value falls back to Wysoka and still plays', () => {
-    cy.window().then((win) => {
-      expect(audioCaps(win).flac, 'precondition: Electron canPlayType flac').to.not.eq('');
-    });
+    expectCanPlay('audio/flac');
+    expectCanPlay('audio/ogg; codecs="opus"');
     selectQuality('Bezstratna');
     cy.get('@media.all').should('have.length', 0);
 
     cy.get('[data-play-toggle]').click();
-    expectCurrentSrcExt('Bezstratna', '01');
+    // Exact FLAC primary; progression/seek/resume are asserted below.
+    expectPlayingAudio(/\/audio\/01\.flac$/);
 
     // Risk 9 for FLAC (mirrors the Opus slider test's last part, without
     // duplicating its keyboard seek): real progress, a mid-file seek while
@@ -478,28 +389,28 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-play-toggle]').click();
 
     cy.reload();
-    expectSelectedQuality('Bezstratna');
+    expectQuality('bezstratna');
 
-    // Corrupt whatever preference the app stored, without knowing its key:
-    // a missing/invalid value must default to Wysoka, not break playback.
+    // Corrupt only the app's quality preference: an invalid stored value
+    // must default to Wysoka, not break playback.
     cy.window().then((win) => {
-      for (let i = win.localStorage.length - 1; i >= 0; i -= 1) {
-        win.localStorage.setItem(win.localStorage.key(i), 'nieprawidłowa-wartość');
-      }
+      win.localStorage.setItem('ousgroup.quality', 'nieprawidłowa-wartość');
     });
     cy.reload();
-    expectSelectedQuality('Wysoka');
+    expectQuality('wysoka');
 
     cy.get('[data-play-toggle]').click();
-    expectCurrentSrcExt('Wysoka', '01');
+    expectPlayingAudio(/\/audio\/01\.ogg$/);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'Wysoka-after-invalid-storage progression').to.be.gt(0.3);
+    });
   });
 
   it('quality: changing while playing does not interrupt or restart the recording, shows as pending, applies from the next track, and resume keeps the loaded source', () => {
-    cy.window().then((win) => {
-      expect(audioCaps(win).flac, 'precondition: Electron canPlayType flac').to.not.eq('');
-    });
+    expectCanPlay('audio/flac');
+    expectCanPlay('audio/ogg; codecs="opus"');
     cy.get('[data-play-toggle]').click();
-    expectCurrentSrcExt('Wysoka', '01');
+    expectPlayingAudio(/\/audio\/01\.ogg$/);
 
     let srcAtSwitch = '';
     let timeAtSwitch = 0;
@@ -516,12 +427,9 @@ describe('album player Tech – 19:22', () => {
       expect($audio.prop('currentSrc'), 'same loaded source').to.eq(srcAtSwitch);
       expect($audio.prop('currentTime'), 'not restarted').to.be.gte(timeAtSwitch - 0.35);
     });
-    // Suggested pending copy from the brief; the loaded Opus must meanwhile
-    // never be presented as the lossless current format.
-    cy.contains(/Zmiana od następnego utworu/).should('be.visible');
-    cy.get('[data-state-text]').should(($el) => {
-      expect($el.text(), 'current-format text').to.not.match(/bezstratn/i);
-    });
+    // Exact hint names the loaded Opus, not the pending lossless quality.
+    cy.get('[data-quality-hint]').should('have.text', 'Teraz: Opus · zmiana od następnego utworu');
+    cy.get('[data-live]').should('have.text', 'Teraz: Opus. Jakość Bezstratna od następnego utworu.');
 
     cy.get('[data-play-toggle]').click();
     cy.get('#audio').should(($audio) => {
@@ -536,29 +444,44 @@ describe('album player Tech – 19:22', () => {
     });
 
     cy.get('[data-next]').click();
-    expectCurrentSrcExt('Bezstratna', '02');
-    expectSelectedQuality('Bezstratna');
+    expectPlayingAudio(/\/audio\/02\.flac$/);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'FLAC progression on next track').to.be.gt(0.3);
+    });
+    expectQuality('bezstratna');
+    cy.get('[data-quality-hint]').should('have.text', 'Oryginalna jakość · ok. 6 MB/min');
   });
 
   it('quality: FLAC startup failure falls back to MP3 of the same track, preference kept and MP3 not labelled lossless; total failure is recoverable', () => {
+    expectCanPlay('audio/flac');
     cy.then(() => {
       failFlac = true;
     });
     selectQuality('Bezstratna');
     clickTrack(0);
 
-    // Fallback target is MP3 (not Opus), same track, actually playing.
+    // Fallback target is MP3 (not Opus), same track, actually progressing.
     expectPlayingAudio(/\/audio\/01\.mp3$/);
-    expectSelectedQuality('Bezstratna');
-    // Suggested fallback copy from the brief; MP3 must not read as lossless.
-    cy.contains(/Tryb zgodności\s*·\s*MP3/).should('be.visible');
-    cy.get('[data-state-text]').should(($el) => {
-      expect($el.text(), 'current-format text').to.not.match(/bezstratn/i);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'MP3 fallback progression').to.be.gt(0.3);
     });
+    expectQuality('bezstratna');
+    // The quality hint must present the loaded MP3 as compatibility mode,
+    // never as the lossless primary.
+    cy.get('[data-quality-hint]').should('have.text', 'Tryb zgodności · MP3');
+    // Changing preference while MP3 is loaded shows MP3 as pending; switching
+    // back restores compatibility mode and keeps the flow below on Bezstratna.
+    selectQuality('Wysoka');
+    cy.get('[data-quality-hint]').should('have.text', 'Teraz: MP3 · zmiana od następnego utworu');
+    expectQuality('wysoka');
+    selectQuality('Bezstratna');
+    cy.get('[data-quality-hint]').should('have.text', 'Tryb zgodności · MP3');
+    // Only that the FLAC primary was attempted: a browser may issue several
+    // Range/cache requests for one load, and the exactly-one-fallback bound
+    // is deterministic unit-tested, not counted here.
     cy.get('@media.all').should((interceptions) => {
       const flacAttempts = interceptions.filter((i) => /\/01\.flac/.test(i.request.url));
-      expect(flacAttempts.length, 'bounded FLAC attempts (exact once is unit-tested)').to.be.gte(1);
-      expect(flacAttempts.length, 'bounded FLAC attempts').to.be.lte(3);
+      expect(flacAttempts.length, 'FLAC primary attempted').to.be.gte(1);
     });
 
     // Primary and fallback both failing reaches the existing error state.
@@ -571,16 +494,20 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-status]').should(($status) => {
       expect($status.text().trim().length, 'error message').to.be.gt(0);
     });
-    expectSelectedQuality('Bezstratna');
+    expectQuality('bezstratna');
 
     cy.then(() => {
       failSecondTrack = false;
     });
     cy.get('[data-retry]').click();
-    expectPlayingAudio(/\/audio\/02\.(flac|mp3)$/);
+    expectPlayingAudio(/\/audio\/02\.flac$/);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentTime'), 'recovered FLAC progression').to.be.gt(0.3);
+    });
   });
 
   it('quality: throwing localStorage does not prevent selecting a quality or playback', () => {
+    expectCanPlay('audio/flac');
     cy.visit('/ousgroup/', {
       onBeforeLoad(win) {
         const denied = () => {
@@ -594,8 +521,8 @@ describe('album player Tech – 19:22', () => {
     selectQuality('Bezstratna');
     cy.get('[data-play-toggle]').click();
     cy.get('#audio').should(($audio) => {
-      expect($audio.prop('paused'), 'paused').to.eq(false);
-      expect($audio.prop('currentSrc'), 'currentSrc').to.match(/\.(flac|mp3)$/);
+      expect($audio.prop('currentSrc'), 'currentSrc').to.match(/\/audio\/01\.flac$/);
+      expect($audio.prop('currentTime'), 'FLAC progression despite denied storage').to.be.gt(0.3);
     });
     cy.get('[data-retry]').should('not.be.visible');
   });
