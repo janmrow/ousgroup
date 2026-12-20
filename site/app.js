@@ -290,10 +290,10 @@ function render(state) {
   const focusWasInNotice = notice.contains(document.activeElement);
   const nextWasFocused = document.activeElement === nextButton;
   const source = seekSource(state);
-  if (preview && (!state.canSeek || state.status === 'ended' || preview.source !== source)) {
+  if (preview && (!state.canSeek || preview.source !== source)) {
     preview = null;
   }
-  if (pointerGesture && (!state.canSeek || state.status === 'ended' || pointerGesture.source !== source)) {
+  if (pointerGesture && (!state.canSeek || pointerGesture.source !== source)) {
     pointerGesture.stale = true;
   }
 

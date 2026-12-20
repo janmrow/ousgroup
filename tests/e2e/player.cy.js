@@ -510,6 +510,58 @@ describe('album player Tech – 19:22', () => {
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
   });
 
+  it('seek from ended on the last track: pointer preview and commit move to paused on the same track with exactly one write, no advance or error', () => {
+    clickTrack(9);
+    expectPlayingAudio(/\/ousgroup\/audio\/10\.(ogg|mp3)/);
+    seekNearEnd();
+    expectControlName('[data-play-toggle]', 'Odtwórz album ponownie');
+    expectPausedAudio(/\/ousgroup\/audio\/10\.(ogg|mp3)/);
+    cy.get('[data-track-index="9"]').should('have.attr', 'aria-current', 'true');
+    cy.get('[data-seek]').should('not.be.disabled');
+
+    let endedSrc = '';
+    let endedDuration = 0;
+    cy.get('#audio').should(($audio) => {
+      endedSrc = $audio.prop('currentSrc');
+      endedDuration = $audio.prop('duration');
+      expect(Number.isFinite(endedDuration) && endedDuration > 30, 'finite last-track duration').to.eq(true);
+      expect($audio.prop('currentTime'), 'at the end before seeking').to.be.gt(endedDuration - 2);
+    });
+    instrumentSeeks();
+    clearSeekWrites();
+
+    // Preview must survive in ended state (not be cleared back to the end
+    // position), with no media writes until release.
+    dispatchSeekPreview([30]);
+    cy.get('[data-elapsed]').should('have.text', '0:30');
+    cy.get('[data-seek]').should(($seek) => {
+      expect($seek.prop('value'), 'slider shows preview value from ended').to.eq('30');
+      expect($seek.attr('aria-valuetext'), 'accessible preview value from ended').to.include('0:30');
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.get(0).__seekWrites, 'no media writes during ended preview').to.have.length(0);
+      expect($audio.prop('currentTime'), 'media still at the end during preview').to.be.gt(endedDuration - 2);
+    });
+
+    finishSeekGesture();
+    expectSeekWrites([30]);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('currentSrc'), 'same last-track source after seek from ended').to.eq(endedSrc);
+      expect($audio.prop('currentTime'), 'committed position from ended').to.be.closeTo(30, 0.6);
+      expect($audio.prop('paused'), 'seek from ended leaves playback paused').to.eq(true);
+    });
+    expectControlName('[data-play-toggle]', 'Wznów');
+    cy.get('[data-state-text]').should(($state) => {
+      expect($state.text().replace(/\s+/g, ' ').trim(), 'paused on track 10 after seek').to.eq('Pauza · 10/10');
+    });
+    cy.get('[data-track-index="9"]').should('have.attr', 'aria-current', 'true');
+    cy.get('[data-retry]').should('not.be.visible');
+    cy.get('[data-seek]').should(($seek) => {
+      expect(Number($seek.prop('value')), 'slider reflects the new position').to.be.closeTo(30, 1);
+    });
+    cy.get('[data-elapsed]').should('have.text', '0:30');
+  });
+
   it('time slider works with keyboard and mouse once a finite duration is available', () => {
     clickTrack(0);
     expectPlayingAudio(/\/ousgroup\/audio\/01\.(ogg|mp3)/);
