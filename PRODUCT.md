@@ -13,7 +13,7 @@ and be able to start listening without an account.
 
 ## Known facts
 
-- OusGroup is an independent music project; its first release is the album `19:22` by
+- OusGroup is an independent music project; its first release is the 2026 album `19:22` by
   `Tech`.
 - `19:22` is the album title, not a duration or elapsed-time display.
 - Supplied release materials contain ten WAV masters, `front.png`, `back.png` and

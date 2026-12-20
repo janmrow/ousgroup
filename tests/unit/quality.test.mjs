@@ -738,3 +738,34 @@ test('sync() with a network media error (code 2) does not fall back', async () =
   assert.deepEqual(audio.srcHistory, [url(1, 'flac')]);
   assert.equal(audio.playCalls, 1);
 });
+
+test('setQuality with the current or an invalid value emits nothing and reloads nothing (already-checked toggle segment is a no-op)', async () => {
+  const { audio, player, changes } = setupQuality({
+    quality: 'wysoka',
+    support: { opus: 'probably', flac: 'probably', mp3: 'probably' },
+  });
+
+  player.playTrack(0);
+  await flush();
+  audio.finishLoading(120);
+  audio.advanceTime(25);
+  assert.equal(player.getState().status, 'playing');
+
+  const changesBefore = changes.length;
+  const playsBefore = audio.playCalls;
+  const loadsBefore = audio.loadCalls;
+
+  player.setQuality('wysoka');
+  player.setQuality('nieprawidłowa-wartość'); // normalizes to wysoka, i.e. unchanged
+  await flush();
+
+  assert.equal(changes.length, changesBefore, 'unchanged preference must not emit/re-announce');
+  assert.equal(player.getState().quality, 'wysoka');
+  assert.equal(player.getState().loadedQuality, 'wysoka');
+  assert.equal(player.getState().actualFormat, 'opus');
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(audio.currentTime, 25);
+  assert.equal(audio.playCalls, playsBefore);
+  assert.equal(audio.loadCalls, loadsBefore);
+  assert.deepEqual(audio.srcHistory, [url(1, 'ogg')]);
+});

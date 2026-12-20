@@ -10,6 +10,7 @@
       content="Tech – 19:22. Posłuchaj albumu OusGroup w przeglądarce."
     >
     <title>Tech – 19:22 · OusGroup</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.js"></script>
   </head>
@@ -25,9 +26,7 @@
               <span class="title-sep" aria-hidden="true">–</span>
               <span class="album-name">19:22</span>
             </h1>
-            <p class="album-meta">
-              OusGroup · Album · 10 utworów · <span class="album-total" data-album-total>36:56</span>
-            </p>
+            <p class="album-meta">OusGroup · 2026 · 10 utworów · 37 min</p>
           </header>
 
           <figure class="cover">
@@ -46,15 +45,21 @@
           <div class="tracks-header">
             <div class="tracks-heading-row">
               <h2 id="tracks-heading" class="section-heading">Utwory</h2>
-              <div class="quality-control">
-                <label class="quality-label" for="quality">Jakość dźwięku</label>
-                <select class="quality-select" id="quality" data-quality aria-describedby="quality-hint">
-                  <option value="wysoka" selected>Wysoka</option>
-                  <option value="bezstratna">Bezstratna</option>
-                </select>
-              </div>
+              <fieldset class="quality-control" data-quality aria-describedby="quality-hint">
+                <legend class="quality-label">Jakość dźwięku</legend>
+                <div class="quality-toggle">
+                  <label class="quality-option">
+                    <input class="quality-radio" type="radio" name="quality" value="wysoka" checked>
+                    <span class="quality-segment">Wysoka</span>
+                  </label>
+                  <label class="quality-option">
+                    <input class="quality-radio" type="radio" name="quality" value="bezstratna">
+                    <span class="quality-segment">Bezstratna</span>
+                  </label>
+                </div>
+              </fieldset>
             </div>
-            <p class="quality-hint" id="quality-hint" data-quality-hint>Bardzo dobra jakość · ok. 1,2 MB/min</p>
+            <p class="quality-hint" id="quality-hint" data-quality-hint>Opus · ok. 1,2 MB/min</p>
           </div>
           <ol id="tracklist" class="tracklist"></ol>
 

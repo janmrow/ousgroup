@@ -1,10 +1,14 @@
 // Minimal fake HTMLMediaElement: the full surface from the player.js contract
 // plus controlled play() promises (auto, or resolved/rejected manually).
+// `seekWrites` records JS assignments to currentTime (player.seek()/previous());
+// simulated native playback (advanceTime/finishTrack) and source-load resets
+// below use the backing field directly and are not recorded as seeks.
 export class FakeAudio extends EventTarget {
   constructor() {
     super();
     this._src = '';
-    this.currentTime = 0;
+    this._currentTime = 0;
+    this.seekWrites = [];
     this.duration = NaN;
     this.paused = true;
     this.ended = false;
@@ -22,6 +26,15 @@ export class FakeAudio extends EventTarget {
       'audio/flac': '',
       'audio/mpeg': 'probably',
     };
+  }
+
+  get currentTime() {
+    return this._currentTime;
+  }
+
+  set currentTime(value) {
+    this._currentTime = value;
+    this.seekWrites.push(value);
   }
 
   canPlayType(mime) {
@@ -51,7 +64,7 @@ export class FakeAudio extends EventTarget {
   set src(value) {
     this._src = value;
     if (value) this.srcHistory.push(value);
-    this.currentTime = 0;
+    this._currentTime = 0;
     this.duration = NaN;
     this.paused = true;
     this.ended = false;
@@ -104,7 +117,7 @@ export class FakeAudio extends EventTarget {
     this.paused = true;
     this.ended = false;
     this.error = null;
-    this.currentTime = 0;
+    this._currentTime = 0;
     this.duration = NaN;
     this.emit('emptied');
   }
@@ -116,7 +129,7 @@ export class FakeAudio extends EventTarget {
   }
 
   advanceTime(seconds) {
-    this.currentTime = seconds;
+    this._currentTime = seconds;
     this.emit('timeupdate');
   }
 
@@ -125,7 +138,7 @@ export class FakeAudio extends EventTarget {
   }
 
   finishTrack() {
-    if (Number.isFinite(this.duration)) this.currentTime = this.duration;
+    if (Number.isFinite(this.duration)) this._currentTime = this.duration;
     this.ended = true;
     this.paused = true;
     this.emit('ended');

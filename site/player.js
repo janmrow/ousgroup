@@ -447,6 +447,8 @@ export function createPlayer({
     const mediaDuration = finiteDuration(audio);
     if (mediaDuration === null) return;
     const target = Math.min(mediaDuration, Math.max(0, seconds));
+    const current = Number.isFinite(audio.currentTime) ? audio.currentTime : currentTime;
+    if (Math.abs(target - current) < 0.25) return;
     try {
       audio.currentTime = target;
     } catch {
