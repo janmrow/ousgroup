@@ -431,6 +431,26 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-quality-hint]').should('have.text', 'Teraz: Opus · zmiana od następnego utworu');
     cy.get('[data-live]').should('have.text', 'Teraz: Opus. Jakość Bezstratna od następnego utworu.');
 
+    // Revert/re-select while still playing (status unchanged): pause/resume
+    // would mask a stale pending live announcement, so this must come first.
+    selectQuality('Wysoka');
+    cy.get('[data-quality-hint]').should('have.text', 'Bardzo dobra jakość · ok. 1,2 MB/min');
+    cy.get('[data-live]').should('have.text', 'Odtwarzanie: Parabola Lotu.');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'still playing after revert').to.eq(false);
+      expect($audio.prop('currentSrc'), 'same source after revert').to.eq(srcAtSwitch);
+      expect($audio.prop('currentTime'), 'position kept after revert').to.be.gte(timeAtSwitch - 0.35);
+    });
+
+    selectQuality('Bezstratna');
+    cy.get('[data-quality-hint]').should('have.text', 'Teraz: Opus · zmiana od następnego utworu');
+    cy.get('[data-live]').should('have.text', 'Teraz: Opus. Jakość Bezstratna od następnego utworu.');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'still playing after re-select').to.eq(false);
+      expect($audio.prop('currentSrc'), 'same source after re-select').to.eq(srcAtSwitch);
+      expect($audio.prop('currentTime'), 'position kept after re-select').to.be.gte(timeAtSwitch - 0.35);
+    });
+
     cy.get('[data-play-toggle]').click();
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('paused'), 'paused').to.eq(true);
@@ -441,27 +461,6 @@ describe('album player Tech – 19:22', () => {
       expect($audio.prop('paused'), 'resumed').to.eq(false);
       expect($audio.prop('currentSrc'), 'resume keeps loaded source').to.eq(srcAtSwitch);
       expect($audio.prop('currentTime'), 'resume position').to.be.gte(timeAtSwitch - 0.35);
-    });
-
-    // Reverting the select to the loaded preference clears pending: the hint
-    // is the plain Wysoka one and the live region drops the pending text.
-    selectQuality('Wysoka');
-    cy.get('[data-quality-hint]').should('have.text', 'Bardzo dobra jakość · ok. 1,2 MB/min');
-    cy.get('[data-live]').should('have.text', 'Odtwarzanie: Parabola Lotu.');
-    cy.get('#audio').should(($audio) => {
-      expect($audio.prop('paused'), 'still playing after revert').to.eq(false);
-      expect($audio.prop('currentSrc'), 'same source after revert').to.eq(srcAtSwitch);
-      expect($audio.prop('currentTime'), 'position kept after revert').to.be.gte(timeAtSwitch - 0.35);
-    });
-
-    // Re-selecting Bezstratna restores the pending hint/announcement.
-    selectQuality('Bezstratna');
-    cy.get('[data-quality-hint]').should('have.text', 'Teraz: Opus · zmiana od następnego utworu');
-    cy.get('[data-live]').should('have.text', 'Teraz: Opus. Jakość Bezstratna od następnego utworu.');
-    cy.get('#audio').should(($audio) => {
-      expect($audio.prop('paused'), 'still playing after re-select').to.eq(false);
-      expect($audio.prop('currentSrc'), 'same source after re-select').to.eq(srcAtSwitch);
-      expect($audio.prop('currentTime'), 'position kept after re-select').to.be.gte(timeAtSwitch - 0.35);
     });
 
     cy.get('[data-next]').click();

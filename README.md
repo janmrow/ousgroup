@@ -28,7 +28,8 @@ limits (1 GB site, 100 MiB per file).
   Missing, invalid or inaccessible storage falls back to Wysoka without blocking playback.
 - Changing quality never interrupts, restarts, seeks or replaces the loaded recording; it
   applies on the next source load, and fallback never overwrites the preferred quality. The
-  Polish hint names the actual loaded format, a pending change or `Tryb zgodności · MP3`;
+  Polish hint normally shows the measured quality description, names the actual loaded
+  format while a quality change is pending, and shows `Tryb zgodności · MP3` on fallback;
   MP3 and Opus are never labelled lossless.
 - Source choice uses `audio.canPlayType` (no browser sniffing). A genuine startup
   load/decode failure falls back at most once to MP3 for the same track. Autoplay
