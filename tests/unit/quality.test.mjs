@@ -588,6 +588,47 @@ test('sync() reconciliation to playing marks the recording started: a later code
   }
 });
 
+test('native resume without events before error observation: codec error is mid-playback, no MP3 fallback (sync and error event, codes 3/4)', async () => {
+  for (const trigger of ['sync', 'event']) {
+    for (const code of [3, 4]) {
+      const label = `${trigger} code=${code}`;
+      const { audio, player } = setupQuality({
+        quality: 'wysoka',
+        support: { opus: 'probably', flac: 'probably', mp3: 'probably' },
+        manual: true,
+      });
+
+      player.playTrack(0);
+      player.pause(); // loaded paused, manual play still pending, started still false
+      await flush();
+      assert.equal(player.getState().status, 'paused', label);
+      assert.equal(audio.src, url(1, 'ogg'), label);
+      assert.equal(audio.playCalls, 1, label);
+
+      // Native resume (position > 0, no events) with the codec error already
+      // present: whichever path observes it first must not treat the
+      // recording as not-yet-started just because sync() has not reconciled it.
+      audio.paused = false;
+      audio.currentTime = 12;
+      audio.error = { code, message: 'media error' };
+      if (trigger === 'sync') player.sync();
+      else audio.emit('error');
+      await flush();
+
+      const state = player.getState();
+      assert.equal(state.selectedIndex, 0, label);
+      assert.equal(state.status, 'error', label);
+      assert.equal(typeof state.error, 'string', label);
+      assert.ok(state.error.length > 0, label);
+      assert.equal(state.quality, 'wysoka', label);
+      assert.equal(state.actualFormat, 'opus', label);
+      assert.equal(audio.src, url(1, 'ogg'), label);
+      assert.deepEqual(audio.srcHistory, [url(1, 'ogg')], `${label}: no MP3 fallback load`);
+      assert.equal(audio.playCalls, 1, `${label}: no MP3 fallback play() attempt`);
+    }
+  }
+});
+
 test('paused listener stays paused when MP3 fallback is necessary', async () => {
   const { audio, player } = setupQuality({
     quality: 'bezstratna',

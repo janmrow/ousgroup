@@ -278,8 +278,18 @@ export function createPlayer({
     emit();
   };
 
+  const reconcileResumedPlayback = () => {
+    if (status === 'paused' && !audio.paused) {
+      wantsPlay = true;
+      started = true;
+      status = 'playing';
+      error = null;
+    }
+  };
+
   const handleMediaError = (mediaError) => {
     if (destroyed || switching || !mediaError) return;
+    reconcileResumedPlayback();
     if (isCodecError(mediaError) && canFallbackToMp3()) {
       switchToMp3(wantsPlay);
       return;
@@ -481,12 +491,8 @@ export function createPlayer({
     if (status === 'playing' && audio.paused) {
       wantsPlay = false;
       status = 'paused';
-    } else if (status === 'paused' && !audio.paused) {
-      wantsPlay = true;
-      started = true;
-      status = 'playing';
-      error = null;
     }
+    reconcileResumedPlayback();
     emit();
   }
 
