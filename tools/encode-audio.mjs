@@ -107,7 +107,7 @@ function main() {
         '-v', 'error', '-xerror', '-nostdin', '-n', '-i', input,
         '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
         '-af', `volume=${UNIFORM_GAIN_DB}dB`,
-        '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '256k',
+        '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', `${TARGET_BITRATE / 1000}k`,
         '-movflags', '+faststart', '-fflags', '+bitexact',
         ...metadata, '-f', 'ipod', output,
       ]);

@@ -257,6 +257,7 @@ test('validateTruePeak accepts finite peaks at or below the ceiling (exactly -1.
   assert.deepEqual(validateTruePeak(-3, -3), []);
   assert.deepEqual(validateTruePeak(-3.1, -3), []);
   assert.match(validateTruePeak(-2.9, -3).join('; '), /true.?peak|dBTP/i);
+  assert.match(validateTruePeak(-0.9999).join('; '), /-0\.9999 dBTP/);
 });
 
 test('validateTruePeak rejects invalid measurements instead of silently passing them', () => {

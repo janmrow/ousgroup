@@ -42,7 +42,7 @@ The uniform gain was determined empirically from the decoded outputs on a 0.1 dB
 starting at the −2.6 dB minimum needed to bring the clipped track 02 source below
 −1.0 dBTP; −3.7 dB was the smallest step where all ten tracks passed. (AAC quantization
 is not monotonic at this precision: neighbouring −3.6 dB and −3.8 dB settings produced
-overshoot above the ceiling on tracks 02/04 and 08 respectively.) Re-running the helper
+overshoot above the ceiling on tracks 02/04 and 02/08 respectively.) Re-running the helper
 with FFmpeg 8.0.1 is deterministic and reproduces byte-identical files.
 
 Each output was verified with `ffprobe` and a full `ffmpeg` decode: AAC-LC (`profile=LC`,
@@ -76,7 +76,7 @@ perceptual quality and audible clipping have not been listening-tested.
 | `site/audio/08.m4a` | 8,718,690 | 265 kb/s | −0.300 | +4.185 | −1.556 |
 | `site/audio/09.m4a` | 7,250,171 | 262 kb/s | −0.300 | +1.452 | −2.372 |
 | `site/audio/10.m4a` | 7,047,980 | 261 kb/s | +0.341 | +0.522 | −2.781 |
-| **Total (10 files)** | **73,355,634** | **264.7 kb/s avg** | | | |
+| **Total (10 files)** | **73,355,634** | **264.7 kb/s avg overall** | | | |
 
 True Peak values are dBTP (FFmpeg `ebur128` reports the same true-peak quantity labelled
 dBFS). Before migration, `site/audio/` held 30 files: MP3 88,695,003 bytes + Ogg Opus

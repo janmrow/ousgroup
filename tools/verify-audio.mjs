@@ -103,7 +103,7 @@ export function validateTruePeak(truePeakDb, ceilingDb = AUDIO_SPEC.maxTruePeakD
     return [`true peak ceiling is invalid: ${String(ceilingDb)}`];
   }
   if (truePeakDb > ceilingDb) {
-    return [`true peak ${truePeakDb.toFixed(3)} dBTP exceeds ${ceilingDb} dBTP ceiling`];
+    return [`true peak ${truePeakDb} dBTP exceeds ${ceilingDb} dBTP ceiling`];
   }
   return [];
 }
