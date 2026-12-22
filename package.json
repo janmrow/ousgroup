@@ -6,6 +6,7 @@
   "description": "Static album player for Tech – 19:22 by OusGroup.",
   "scripts": {
     "start": "node tools/serve.mjs",
+    "verify:audio": "node tools/verify-audio.mjs",
     "test": "node tests/run.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
     "test:e2e": "cypress run --browser electron"

@@ -2,7 +2,8 @@
 // legacy MP3/Ogg/FLAC delivery files. Metadata comes from site/album.js
 // (no second manifest); container checks parse MP4 boxes directly, so no
 // FFmpeg is needed at test runtime. Full decode/codec validation happens
-// at encode time (tools/encode-audio.mjs), not here.
+// via the manual tools/verify-audio.mjs command (also reused by
+// tools/encode-audio.mjs), not here.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
