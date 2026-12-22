@@ -1,0 +1,849 @@
+{
+  "albumId": "nwp",
+  "title": "(N)asz (W)spólny (P)rojekt",
+  "artist": "Tech",
+  "audioStandardVersion": 1,
+  "toolVersions": {
+    "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2+esm5 Copyright (c) 2000-2025 the FFmpeg developers",
+    "ffprobe": "ffprobe version 8.0.1-3ubuntu2+esm5 Copyright (c) 2007-2025 the FFmpeg developers"
+  },
+  "encoding": {
+    "codec": "aac",
+    "profile": "LC",
+    "container": "m4a",
+    "codecTag": "mp4a",
+    "targetBitrateBps": 256000,
+    "maxMeasuredBitrateBps": 280000,
+    "lowBitrateWarningThresholdBps": 240000,
+    "truePeakCeilingDb": -1,
+    "uniformGainDb": -4.6,
+    "gainSearchAttempts": 19,
+    "fastStart": true,
+    "metadataTags": [
+      "artist",
+      "album",
+      "track",
+      "title"
+    ],
+    "processing": "single uniform album-wide gain correction only; no compression, limiting, EQ, per-track normalization, noise reduction, resampling or lossy-to-lossy transcoding"
+  },
+  "tracks": [
+    {
+      "number": 1,
+      "title": "Intro",
+      "src": "audio/01.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 40.714467,
+        "truePeakDb": 1.532808873406838,
+        "sha256": "7a73ede74c143b0df76a1cfa859c86693627b37f8d0678d7274f1bb0a69a87d4"
+      },
+      "output": {
+        "durationSeconds": 40.713991,
+        "bitrateBps": 267555,
+        "truePeakDb": -3.073257757403895,
+        "sizeBytes": 1370394,
+        "sha256": "37fe80f060d1077d44bc71c87256a125be8ce5bbacaa49e611fd2279d11d0737"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 2,
+      "title": "(N)ic (W)ięcej (P)oza...",
+      "src": "audio/02.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 154.341474,
+        "truePeakDb": 1.720074112367639,
+        "sha256": "149a2b38ac9932468d8795218e7ed99edacbed6e8b93bf04560898e94ecd8023"
+      },
+      "output": {
+        "durationSeconds": 154.340998,
+        "bitrateBps": 264107,
+        "truePeakDb": -1.3505247064569357,
+        "sizeBytes": 5123693,
+        "sha256": "4b6f43c15543d352d87da2b003b05b758daa6d3b1b6b5b47e55707c792811b20"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 3,
+      "title": "Robi się stromo",
+      "src": "audio/03.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 106.702902,
+        "truePeakDb": 1.176109733518136,
+        "sha256": "d929e6adc15ec009ba33d4bf70c934b179f23921caa45a60f4613b893b540ddd"
+      },
+      "output": {
+        "durationSeconds": 106.702993,
+        "bitrateBps": 268152,
+        "truePeakDb": -3.362604514389966,
+        "sizeBytes": 3596716,
+        "sha256": "044180b2a713c2389fa5d304d7c7cd0c2594d5b480ceb7e5c0ab53f8a02e0c02"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 4,
+      "title": "Wsiadasz?",
+      "src": "audio/04.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 222.4239,
+        "truePeakDb": 1.4302761019017831,
+        "sha256": "666754afed67767a652e7c6d3c8eb5c64618d8200895fd8c1d7ede4ea671f752"
+      },
+      "output": {
+        "durationSeconds": 222.423991,
+        "bitrateBps": 260935,
+        "truePeakDb": -3.2861885701514875,
+        "sizeBytes": 7294870,
+        "sha256": "fd2ab19fd43b9901f651898382dad6ef27c624908fb4b78235f041b03de6be34"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 5,
+      "title": "Nox",
+      "src": "audio/05.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 45.581361,
+        "truePeakDb": 0.8199538484698111,
+        "sha256": "2255388f46c7dfe52f2841012c8691847e85518c4dac7286c7991c1095203438"
+      },
+      "output": {
+        "durationSeconds": 45.580998,
+        "bitrateBps": 261110,
+        "truePeakDb": -3.9445254941604864,
+        "sizeBytes": 1497265,
+        "sha256": "b1b9863901a274e4ddae121c2b3a670076d6a92900c6ed34cfcd29a6eea4fd38"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 6,
+      "title": "Mieszkaniec planety X",
+      "src": "audio/06.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 175.917188,
+        "truePeakDb": 1.084598197267945,
+        "sha256": "0e38f84b2b55e3556710f82ac2d4b7741b67e46c36a07ee267df888e3e295451"
+      },
+      "output": {
+        "durationSeconds": 175.917007,
+        "bitrateBps": 264668,
+        "truePeakDb": -3.4785039459834706,
+        "sizeBytes": 5852045,
+        "sha256": "87606f895b49c26f62a10bc27d41331e0821a456179f5a127e0153b6181f5d8d"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 7,
+      "title": "Będzie warto",
+      "src": "audio/07.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 64.036735,
+        "truePeakDb": 0.43205432056484383,
+        "sha256": "c7531f3625fd13676449a80f47d37b899586e58c67ee71b3d7471d13a9def20b"
+      },
+      "output": {
+        "durationSeconds": 64.036009,
+        "bitrateBps": 266906,
+        "truePeakDb": -3.1228915475367787,
+        "sizeBytes": 2149238,
+        "sha256": "cea4e2395e3b2047451460a6f3c01314f819588af49df0ca7a6950e10648bc60"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 8,
+      "title": "Odrobić straty (Z-Y D)",
+      "src": "audio/08.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 116.399819,
+        "truePeakDb": 1.2064005737657038,
+        "sha256": "126af99c62dfaca19b95fa7a7a42194e4e8f6a7e57be2f24c2f773382af53991"
+      },
+      "output": {
+        "durationSeconds": 116.4,
+        "bitrateBps": 265039,
+        "truePeakDb": -3.073257757403895,
+        "sizeBytes": 3878121,
+        "sha256": "f05e19567a8230cb94d4142640061b455220bc91dfae0f12d5afe92fc33548e4"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 9,
+      "title": "ODDNAlazłem",
+      "src": "audio/09.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 106.491224,
+        "truePeakDb": 1.4963288129034944,
+        "sha256": "bee4c949aa7969dee0a1a10c86d04509334a927b845a8c1acf330129f392ffae"
+      },
+      "output": {
+        "durationSeconds": 106.490998,
+        "bitrateBps": 265754,
+        "truePeakDb": -3.273517685864965,
+        "sizeBytes": 3557647,
+        "sha256": "3c88469ee7c6dd0a7984464f5b677a379af6c13016fa6a68ae1467609e328f22"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 10,
+      "title": "S.K.I.T.O.G",
+      "src": "audio/10.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 24.974444,
+        "truePeakDb": -14.424927980943421,
+        "sha256": "e7add31a7bfe317c6c19362df343f65ce44539705d2fd62c56c5964092f089e4"
+      },
+      "output": {
+        "durationSeconds": 24.973991,
+        "bitrateBps": 232913,
+        "truePeakDb": -19.01563954659637,
+        "sizeBytes": 733011,
+        "sha256": "ac1f008bba70a7477f0fc84f763455d8879550c8665f72d219e1093223dcc3f3"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 11,
+      "title": "Bohater ostatniej akcji (BOA)",
+      "src": "audio/11.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 70.025782,
+        "truePeakDb": 1.2064005737657038,
+        "sha256": "d38b63f496de0d6f2037b531dfe12fe343c40174cef5a0c794bcbe04d053a393"
+      },
+      "output": {
+        "durationSeconds": 70.026009,
+        "bitrateBps": 264313,
+        "truePeakDb": -3.273517685864965,
+        "sizeBytes": 2327392,
+        "sha256": "c04e32b5d820e1846510817060df60c3d9eb33336d6cd2c98f6578b18234c1ef"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 12,
+      "title": "Rekiny",
+      "src": "audio/12.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 45.095986,
+        "truePeakDb": 0.8041325514942224,
+        "sha256": "237f8b15b7087a17f7cd07449e5384a0d802d7bb84bf7fc1f9d8d598434c8699"
+      },
+      "output": {
+        "durationSeconds": 45.096009,
+        "bitrateBps": 263401,
+        "truePeakDb": -3.2988779655976748,
+        "sizeBytes": 1494259,
+        "sha256": "4a872994424ed927ffd2bd0919268dc32c82c507ccd255cd47f0d0c5b8c4279e"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 13,
+      "title": "Ci co...",
+      "src": "audio/13.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 77.063605,
+        "truePeakDb": 1.0153262246608465,
+        "sha256": "222c88153789474d21e2ffebf6117601bed607ddc61a65781cba4f55e7756784"
+      },
+      "output": {
+        "durationSeconds": 77.062993,
+        "bitrateBps": 260455,
+        "truePeakDb": -3.5828402112060003,
+        "sizeBytes": 2523933,
+        "sha256": "e4dcbff51e3a794da3ade11d70fa15a50cbefd522f675f130cb1283cc5188c92"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 14,
+      "title": "Czarny statek",
+      "src": "audio/14.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 69.019728,
+        "truePeakDb": 0.9843604534036331,
+        "sha256": "21109402e78c989167abd0c10110e26803efa52706dd6df394a17ef8128e3c3b"
+      },
+      "output": {
+        "durationSeconds": 69.019002,
+        "bitrateBps": 266045,
+        "truePeakDb": -3.465549596620158,
+        "sizeBytes": 2308917,
+        "sha256": "0b6a1b9297bb3078a7e013103f000709e1cefb7d27039518159817012b419ef6"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 15,
+      "title": "Szyte złotymi nićmi",
+      "src": "audio/15.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 46.31941,
+        "truePeakDb": 0.9377038167542027,
+        "sha256": "f2bf8d2b56451d719290a6852b389c02315c4bc49c7a43ff9213bc5f6d8460cb"
+      },
+      "output": {
+        "durationSeconds": 46.319002,
+        "bitrateBps": 271186,
+        "truePeakDb": -2.987075296338669,
+        "sizeBytes": 1579861,
+        "sha256": "b180bcbf955586b657a2c0dba2a6d5545eb7904a16c8a153d79c5a113aadea25"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 16,
+      "title": "(N)ie (W)ystarczy (P)lanować",
+      "src": "audio/16.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 119.177959,
+        "truePeakDb": -0.04353838508549094,
+        "sha256": "ecf257adb6eba899d03616ff1f0ac2cede224b3778e5e2d80fffe983d05917f0"
+      },
+      "output": {
+        "durationSeconds": 119.178005,
+        "bitrateBps": 260224,
+        "truePeakDb": -4.50966068542901,
+        "sizeBytes": 3898905,
+        "sha256": "c348743165d36db796a79356055a105124ede229975e871c3cc706eb876c49b4"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 17,
+      "title": "Pułapka",
+      "src": "audio/17.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 103.69576,
+        "truePeakDb": 0.6119944393190212,
+        "sha256": "c83904896c3c21e3908aa7bc7003a5a37da79d10378d9f9e0ec113b2919aabbc"
+      },
+      "output": {
+        "durationSeconds": 103.695011,
+        "bitrateBps": 267888,
+        "truePeakDb": -3.4785039459834706,
+        "sizeBytes": 3491964,
+        "sha256": "712fb3a4dbf9346fefdce6d4cbd5ea5050a87589749cfff63985711566858996"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 18,
+      "title": "Wszystko FUNKcjonuje jak należy",
+      "src": "audio/18.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 98.775442,
+        "truePeakDb": 1.1912683580253538,
+        "sha256": "eb49a18480fc130b70cae7e676ec88419e5a6b3752c5e1b865a7f1ac7e10a405"
+      },
+      "output": {
+        "durationSeconds": 98.775011,
+        "bitrateBps": 266549,
+        "truePeakDb": -3.491477644643537,
+        "sizeBytes": 3309845,
+        "sha256": "6d44a40b5dcd01051dbe2ad84a11faff90b3b20eb8def47a9ce1d6dd242362b5"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 19,
+      "title": "Z drugiej strony",
+      "src": "audio/19.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 88.339841,
+        "truePeakDb": 1.1609246079056348,
+        "sha256": "c574bf811361cf99d4b65524c43e16f1a89181204682023fba77abfc8a853b17"
+      },
+      "output": {
+        "durationSeconds": 88.34,
+        "bitrateBps": 268963,
+        "truePeakDb": -2.6506502428189704,
+        "sizeBytes": 2986977,
+        "sha256": "0d23bf67f5a4a96e3ce169f6571b1518bb7bce6c0ab3a61bf9183e9de7be8aaa"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 20,
+      "title": "S.K.I.T.O.D.P",
+      "src": "audio/20.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 15.444785,
+        "truePeakDb": -21.110346556996625,
+        "sha256": "c94cb09d337b65448fa19edac22846cba870abdc43b59b9a02de027035141812"
+      },
+      "output": {
+        "durationSeconds": 15.445011,
+        "bitrateBps": 227547,
+        "truePeakDb": -25.848596478041273,
+        "sizeBytes": 443549,
+        "sha256": "bc2f1f7524bbbee8211c1daa7699f2b5fde7496dcaa99e5223e8faaced1308fd"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 21,
+      "title": "Bonsai",
+      "src": "audio/21.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 95.510227,
+        "truePeakDb": 0.8751025393735898,
+        "sha256": "a389df99dd0db18f2fcf5cfe1444044a98900474962e0c119e0055eced385eb1"
+      },
+      "output": {
+        "durationSeconds": 95.51,
+        "bitrateBps": 266887,
+        "truePeakDb": -2.5568745450341437,
+        "sizeBytes": 3204501,
+        "sha256": "22a2fcca15ded8af3a64db6fac65a1b95ff351bdb4706703e8cbc5427cc6d57d"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 22,
+      "title": "Czy jeszcze to odzyskam?",
+      "src": "audio/22.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 81.911973,
+        "truePeakDb": 0.9454973476835895,
+        "sha256": "2a6fa49fed9853a799b7be615b37df2ce6f4365883f995faa22c452fd42e5f10"
+      },
+      "output": {
+        "durationSeconds": 81.911995,
+        "bitrateBps": 263628,
+        "truePeakDb": -3.675174000164338,
+        "sizeBytes": 2715131,
+        "sha256": "bc25db466f598ea5c60629f51982c495294e8a96e81f83b7783109c1465c9fd5"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 23,
+      "title": "Co się dzieje z Techem?",
+      "src": "audio/23.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 118.199206,
+        "truePeakDb": 0.78034643994824,
+        "sha256": "fcc89d01cb42de32a56d47ceb5589779b8cd26671dac294cfae0f751bc2d819b"
+      },
+      "output": {
+        "durationSeconds": 118.199002,
+        "bitrateBps": 264351,
+        "truePeakDb": -1.3302542430258912,
+        "sizeBytes": 3927883,
+        "sha256": "c773b54dbb7a061fa0f3e3c5cd27f23356d30d1fa2be876c7922893d1daddcd4"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 24,
+      "title": "Z zamkniętego okna widok na świat",
+      "src": "audio/24.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 93.869342,
+        "truePeakDb": 1.213956807072233,
+        "sha256": "559c47f435fb22e3bb4cb93edfb1f13123d1505e0764b494cb3e1acf0c7453e2"
+      },
+      "output": {
+        "durationSeconds": 93.869002,
+        "bitrateBps": 261745,
+        "truePeakDb": -3.3754061226587324,
+        "sizeBytes": 3089138,
+        "sha256": "a3cded93133d856847fba4620b112c76975902ed26e2cb34ef113a4f7390eace"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 25,
+      "title": "ghOUSt",
+      "src": "audio/25.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 120.517143,
+        "truePeakDb": 1.3785522336414364,
+        "sha256": "1215e5a3f4dd438a3bc40fc786c75552b53349c25f9ce246312b812dfc54e2cf"
+      },
+      "output": {
+        "durationSeconds": 120.517007,
+        "bitrateBps": 264428,
+        "truePeakDb": -3.26086525880899,
+        "sizeBytes": 4006015,
+        "sha256": "57cbad9c3467892c3f558ebc4e23d14fb823744b4079af185b9f0e6c43a334c9"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 26,
+      "title": "Czar chwili",
+      "src": "audio/26.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 55.157029,
+        "truePeakDb": 1.1988377612390937,
+        "sha256": "7cfad24f585e0a326b9f6f9e3ca10314fe4e731d12dca542ca75fa743c20051a"
+      },
+      "output": {
+        "durationSeconds": 55.157007,
+        "bitrateBps": 268365,
+        "truePeakDb": -3.0239059789639255,
+        "sizeBytes": 1861498,
+        "sha256": "7ff06a0242e997c0ef514196d9a7cb99d92e9ff8e47340f3fa5b67d44c2d8677"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 27,
+      "title": "Ślady Feat. Łysy",
+      "src": "audio/27.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 96.399977,
+        "truePeakDb": 0.6684751097389946,
+        "sha256": "e40a39479ae1495bbc3bcb0f2ac3e48ade9209ad70fa6fff525650cc789ca948"
+      },
+      "output": {
+        "durationSeconds": 96.4,
+        "bitrateBps": 265764,
+        "truePeakDb": -1.3708425862198992,
+        "sizeBytes": 3220820,
+        "sha256": "ebdd8662730b3ab139049f269c6bd87cfac28c78658fe9666484167359fdcaa2"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 28,
+      "title": "In Mexico",
+      "src": "audio/28.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 69.334195,
+        "truePeakDb": 1.4007573321551017,
+        "sha256": "c11c4dee43f88d632faab46db947a4a166dbcd9829ef3672bcdc986edd4f63d1"
+      },
+      "output": {
+        "durationSeconds": 69.333991,
+        "bitrateBps": 265541,
+        "truePeakDb": -2.1804080602062212,
+        "sizeBytes": 2315056,
+        "sha256": "ba81c3d78d54d2a5f43b7c9650aa175f496683674a8bde69cf712f1ecf23ffe6"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 29,
+      "title": "Let's Get Ready To Rumble",
+      "src": "audio/29.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 78.722268,
+        "truePeakDb": 1.3488568555276133,
+        "sha256": "929acc1a2c197e16193374933efc5a256249d4f0777652f1c770f03bf8288c4d"
+      },
+      "output": {
+        "durationSeconds": 78.721995,
+        "bitrateBps": 263670,
+        "truePeakDb": -3.26086525880899,
+        "sizeBytes": 2609886,
+        "sha256": "7fa94b0b152d5beb1af72ea6585590a96a116dfa0b27880ae6c46947badca2f9"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 30,
+      "title": "Pozwól mi być tu",
+      "src": "audio/30.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 104.709819,
+        "truePeakDb": 1.4523495309047307,
+        "sha256": "dccc7a7b3176727c141c8d85a3c86182d6cdfe21055e14e40aa56825e340a48d"
+      },
+      "output": {
+        "durationSeconds": 104.71,
+        "bitrateBps": 267894,
+        "truePeakDb": -3.085639640666828,
+        "sizeBytes": 3526188,
+        "sha256": "e4d8e93f3efd61c0c36273fe2aaa79d562e378400fea92cd021accb920e27b77"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 31,
+      "title": "Jr.",
+      "src": "audio/31.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 107.244989,
+        "truePeakDb": 1.393361938231913,
+        "sha256": "692aeeff37678fefacc31b3b61199e5ca33002d790a0bfd2cb738999ca28c302"
+      },
+      "output": {
+        "durationSeconds": 107.245011,
+        "bitrateBps": 264426,
+        "truePeakDb": -3.1104564850863725,
+        "sizeBytes": 3565001,
+        "sha256": "d74ca3de7effcb1589538063b9f859a889a9e17d63cf48a61bc667878dd5feb8"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 32,
+      "title": "Outro",
+      "src": "audio/32.m4a",
+      "source": {
+        "codec": "pcm_s32le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 9.002721,
+        "truePeakDb": -3.036217660172026,
+        "sha256": "f6b80d0fc4783dd6f1f50bf7738daee95f9ff2e0a8f8b7a03f29be0af6d4fe99"
+      },
+      "output": {
+        "durationSeconds": 9.001995,
+        "bitrateBps": 230851,
+        "truePeakDb": -7.659993177582022,
+        "sizeBytes": 262923,
+        "sha256": "2070e08b00018ec8a9a47ebf11d17e2ca1b6a938160d9b10baf4787640332cd6"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 33,
+      "title": "Mantua",
+      "src": "audio/33.m4a",
+      "source": {
+        "codec": "pcm_s24le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 104.850839,
+        "truePeakDb": 0.4155097638711566,
+        "sha256": "58d7b4da0c56446dd8f20f769d83a9c71e2e81a2ce86a3b554ff631367fb15a8"
+      },
+      "output": {
+        "durationSeconds": 104.850998,
+        "bitrateBps": 265653,
+        "truePeakDb": -3.63548212772089,
+        "sizeBytes": 3501562,
+        "sha256": "101dd85e097051647e75d12e73cb7199d6057db357a2fc2bf3ff65ec03e33b46"
+      },
+      "verificationPassed": true
+    }
+  ],
+  "totals": {
+    "trackCount": 33,
+    "outputDurationSeconds": 2925.9650319999996,
+    "outputBytes": 97224204
+  },
+  "artwork": {
+    "cover": {
+      "src": "artwork/cover.webp",
+      "width": 1200,
+      "height": 1148,
+      "alt": "Okładka albumu Tech – (N)asz (W)spólny (P)rojekt w sepiolowo-brązowej tonacji: kolaż zdjęć mężczyzn, pośrodku duży napis TECH x ŁYSY, pod nim (N)ASZ (W)SPOLNY (P)ROJEKT, w lewym górnym rogu napis NIELEGAL II 2015.",
+      "variants": [
+        {
+          "src": "artwork/cover-128.webp",
+          "width": 128,
+          "height": 122
+        },
+        {
+          "src": "artwork/cover-320.webp",
+          "width": 320,
+          "height": 306
+        },
+        {
+          "src": "artwork/cover-640.webp",
+          "width": 640,
+          "height": 612
+        }
+      ]
+    },
+    "back": {
+      "src": "artwork/back.webp",
+      "width": 1801,
+      "height": 1417,
+      "alt": "Tylna okładka albumu Tech – (N)asz (W)spólny (P)rojekt: po lewej lista utworów 1–32 oraz pozycja + BonusTrack: Mantua, po prawej sepiolowe zdjęcie podwórza z budynkami, po bokach pionowe napisy TECH x ŁYSY – (N)ASZ (W)SPOLNY (P)ROJEKT."
+    }
+  },
+  "verification": {
+    "passed": true,
+    "checks": [
+      "AAC-LC codec and profile",
+      "M4A/MP4 container and major brand",
+      "exactly one audio stream",
+      "stereo channels",
+      "source sample rate preserved (44100 or 48000 Hz)",
+      "measured average bitrate positive, finite and <= 280 kb/s upper safeguard for 256 kb/s target",
+      "duration within 0.001 s of the lossless source",
+      "artist/album/track/title metadata tags",
+      "fast-start layout (moov before mdat)",
+      "complete full decode",
+      "decoded True Peak at or below -1.0 dBTP",
+      "physical file size sanity check"
+    ]
+  },
+  "warnings": [
+    "Source master for track 01 peaks at 1.533 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 02 peaks at 1.720 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 03 peaks at 1.176 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 04 peaks at 1.430 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 05 peaks at 0.820 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 06 peaks at 1.085 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 07 peaks at 0.432 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 08 peaks at 1.206 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 09 peaks at 1.496 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 11 peaks at 1.206 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 12 peaks at 0.804 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 13 peaks at 1.015 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 14 peaks at 0.984 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 15 peaks at 0.938 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 16 peaks at -0.044 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 17 peaks at 0.612 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 18 peaks at 1.191 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 19 peaks at 1.161 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 21 peaks at 0.875 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 22 peaks at 0.945 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 23 peaks at 0.780 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 24 peaks at 1.214 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 25 peaks at 1.379 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 26 peaks at 1.199 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 27 peaks at 0.668 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 28 peaks at 1.401 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 29 peaks at 1.349 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 30 peaks at 1.452 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 31 peaks at 1.393 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source master for track 33 peaks at 0.416 dBTP (above -1 dBTP); the uniform gain correction preserves relative loudness but does not repair clipping already present in the source master.",
+    "Source cover artwork carries an embedded ICC profile (3144 bytes); conversion preserves RGB values and strips profiles without color-managed conversion, so confirm the sRGB color-space assumption for this source manually.",
+    "Source back artwork carries an embedded ICC profile (3144 bytes); conversion preserves RGB values and strips profiles without color-managed conversion, so confirm the sRGB color-space assumption for this source manually.",
+    "track 32: measured average bitrate 230.9 kb/s is below the 240 kb/s diagnostic level for the 256 kb/s encoder target; low-complexity or quiet material can legitimately encode below the target.",
+    "track 10: measured average bitrate 232.9 kb/s is below the 240 kb/s diagnostic level for the 256 kb/s encoder target; low-complexity or quiet material can legitimately encode below the target.",
+    "track 20: measured average bitrate 227.5 kb/s is below the 240 kb/s diagnostic level for the 256 kb/s encoder target; low-complexity or quiet material can legitimately encode below the target.",
+    "Audible playback, perceptual quality, hardware support and network behavior are not listening-tested by the importer."
+  ]
+}
