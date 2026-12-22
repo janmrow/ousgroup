@@ -18,6 +18,7 @@ export class FakeAudio extends EventTarget {
     this.autoResolve = true;
     this.playRequests = [];
     this.playCalls = 0;
+    this.pauseCalls = 0;
     this.loadCalls = 0;
     this.srcHistory = [];
     // No canPlayType()/support() probing: the player has one canonical
@@ -91,6 +92,7 @@ export class FakeAudio extends EventTarget {
   }
 
   pause() {
+    this.pauseCalls += 1;
     this.paused = true;
     this.emit('pause');
   }
@@ -127,9 +129,12 @@ export class FakeAudio extends EventTarget {
     this.emit('ended');
   }
 
-  failMedia(code = 4) {
+  // Chromium pauses itself on a media error; Firefox 151 can leave
+  // paused === false. keepPlaying models the latter so player tests can
+  // prove the player pauses the element itself on error/blocked.
+  failMedia(code = 4, { keepPlaying = false } = {}) {
     this.error = { code, message: 'media error' };
-    this.paused = true;
+    if (!keepPlaying) this.paused = true;
     this.emit('error');
   }
 

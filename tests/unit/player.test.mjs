@@ -725,3 +725,149 @@ test('seek near-boundary: targets <0.25s apart each write (End-like 119.8→120,
   assert.equal(audio.playCalls, playsBefore, 'near-boundary seeks must not call play()');
   assert.deepEqual(audio.srcHistory, historyBefore, 'near-boundary seeks must not reload the source');
 });
+
+test('media error event while playing (Firefox leaves paused=false): player pauses the element, surfaces a recoverable error on the same .m4a, retry recovers it', async () => {
+  for (const code of [1, 2, 3, 4, 99]) {
+    const label = `media error code=${code}`;
+    const { audio, player } = setup();
+
+    player.playTrack(1);
+    await settle();
+    audio.finishLoading(60);
+    audio.advanceTime(10);
+    assert.equal(player.getState().status, 'playing', label);
+    assert.equal(audio.paused, false, label);
+
+    const pausesBefore = audio.pauseCalls;
+    audio.failMedia(code, { keepPlaying: true });
+    await settle();
+
+    const failed = player.getState();
+    assert.equal(failed.selectedIndex, 1, label);
+    assert.equal(failed.status, 'error', label);
+    assert.equal(typeof failed.error, 'string', label);
+    assert.ok(failed.error.length > 0, label);
+    // The regression: Firefox does not pause itself here, so the player
+    // must pause the element when it enters the error state.
+    assert.equal(audio.paused, true, `${label}: element paused on error`);
+    assert.ok(audio.pauseCalls > pausesBefore, `${label}: pause() requested on error`);
+    assert.equal(audio.src, 'audio/02.m4a', label);
+    assert.deepEqual(audio.srcHistory, ['audio/02.m4a'], `${label}: no alternative-format load`);
+    assert.equal(audio.playCalls, 1, `${label}: no automatic replay`);
+
+    ignore(player.retry());
+    await settle();
+    assert.equal(player.getState().selectedIndex, 1, label);
+    assert.equal(player.getState().status, 'playing', `${label}: explicit retry recovers`);
+    assert.equal(player.getState().error, null, label);
+    assert.equal(audio.src, 'audio/02.m4a', `${label}: retry reloads the same canonical .m4a`);
+    assert.deepEqual(audio.srcHistory, ['audio/02.m4a', 'audio/02.m4a'], label);
+  }
+});
+
+test('sync()-observed media error while playing and not paused: element is paused, error surfaces on the same .m4a, retry recovers', async () => {
+  const { audio, player } = setup();
+
+  player.playTrack(0);
+  await settle();
+  audio.finishLoading(60);
+  audio.advanceTime(10);
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(audio.paused, false);
+
+  // The error is observable before any 'error' event is delivered
+  // (pageshow/visibilitychange may run sync() first): this entry point
+  // must pause the element exactly like the event path.
+  audio.error = { code: 2, message: 'media error' };
+  const pausesBefore = audio.pauseCalls;
+  player.sync();
+  await settle();
+
+  const failed = player.getState();
+  assert.equal(failed.selectedIndex, 0);
+  assert.equal(failed.status, 'error');
+  assert.equal(typeof failed.error, 'string');
+  assert.ok(failed.error.length > 0);
+  assert.equal(audio.paused, true, 'element paused on sync()-observed error');
+  assert.ok(audio.pauseCalls > pausesBefore, 'pause() requested on sync()-observed error');
+  assert.deepEqual(audio.srcHistory, ['audio/01.m4a'], 'no alternative-format load');
+  assert.equal(audio.playCalls, 1, 'no automatic replay');
+
+  ignore(player.retry());
+  await settle();
+  assert.equal(player.getState().status, 'playing', 'temporary network failure stays recoverable via retry');
+  assert.equal(player.getState().error, null);
+  assert.equal(audio.src, 'audio/01.m4a', 'retry reloads the same canonical .m4a');
+});
+
+test('play() rejection of the current attempt while the element reports not paused: element is paused for both error and blocked, with no reload', async () => {
+  for (const { name, status } of [
+    { name: 'NotSupportedError', status: 'error' },
+    { name: 'AbortError', status: 'error' },
+    { name: 'NotAllowedError', status: 'blocked' },
+  ]) {
+    const label = `${name} -> ${status}`;
+    const { audio, player } = setup(3, { manual: true });
+
+    ignore(player.playTrack(0));
+    const request = audio.lastUnsettledPlay();
+    assert.ok(request, `${label}: expected a pending play() attempt`);
+    assert.equal(request.src, 'audio/01.m4a', label);
+
+    // The element reports not-paused at rejection time; entering
+    // error/blocked must still leave it paused.
+    audio.paused = false;
+    const pausesBefore = audio.pauseCalls;
+    request.reject(namedError(name));
+    await settle();
+
+    const failed = player.getState();
+    assert.equal(failed.selectedIndex, 0, label);
+    assert.equal(failed.status, status, label);
+    assert.equal(typeof failed.error, 'string', label);
+    assert.ok(failed.error.length > 0, label);
+    assert.equal(audio.paused, true, `${label}: element paused`);
+    assert.ok(audio.pauseCalls > pausesBefore, `${label}: pause() requested`);
+    assert.deepEqual(audio.srcHistory, ['audio/01.m4a'], `${label}: no alternative-format load`);
+    assert.equal(audio.playCalls, 1, `${label}: no automatic second attempt`);
+  }
+});
+
+test('media error messages (semantic): code 2 encourages retry, code 4 gives persistent-failure guidance without blaming codec support', async () => {
+  {
+    const { audio, player } = setup();
+    player.playTrack(0);
+    await settle();
+    audio.failMedia(2, { keepPlaying: true });
+    await settle();
+    assert.equal(player.getState().status, 'error');
+    assert.equal(audio.paused, true);
+    const message = player.getState().error;
+    assert.equal(typeof message, 'string');
+    // A temporary network failure must remain plainly recoverable:
+    // retrying the same canonical source is the guidance offered.
+    assert.match(message, /ponownie|jeszcze raz|sprób/i, 'code 2 (network): guidance offers a retry');
+  }
+  {
+    const { audio, player } = setup();
+    player.playTrack(0);
+    await settle();
+    audio.failMedia(4, { keepPlaying: true });
+    await settle();
+    assert.equal(player.getState().status, 'error');
+    assert.equal(audio.paused, true);
+    const message = player.getState().error;
+    assert.equal(typeof message, 'string');
+    // Code 4 does not identify its cause, so the message must not
+    // attribute it to missing codec/AAC support...
+    assert.doesNotMatch(message, /kodek|codec|\bAAC\b|mp4a/i, 'code 4: no automatic codec attribution');
+    // ...and must steer away from futile repeated retries when the
+    // problem persists, towards choosing another track.
+    assert.match(message, /inny/i, 'code 4: offers choosing another track');
+    assert.match(
+      message,
+      /utrzym|powt|nadal|wci|jeśli|jeżeli/i,
+      'code 4: persistent-issue guidance, not an unconditional retry loop',
+    );
+  }
+});

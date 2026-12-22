@@ -10,11 +10,11 @@ function mediaErrorText(mediaError) {
     case 2:
       return 'Błąd sieci: nie udało się pobrać utworu. Spróbuj ponownie.';
     case 3:
-      return 'Nie udało się zdekodować utworu. Spróbuj ponownie.';
+      return 'Nie udało się zdekodować utworu. Spróbuj ponownie lub wybierz inny utwór.';
     case 4:
-      return 'Nie udało się wczytać pliku utworu. Spróbuj ponownie lub wybierz inny.';
+      return 'Nie udało się odtworzyć pliku. Może być chwilowo niedostępny lub nieobsługiwany przez przeglądarkę. Jeśli błąd się powtarza, wybierz inny utwór lub inną przeglądarkę.';
     default:
-      return 'Nie udało się odtworzyć utworu. Spróbuj ponownie lub wybierz inny.';
+      return 'Nie udało się odtworzyć utworu. Spróbuj ponownie lub wybierz inny utwór.';
   }
 }
 
@@ -49,6 +49,10 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     }
   };
 
+  const ensurePaused = () => {
+    if (!audio.paused) audio.pause();
+  };
+
   const emit = () => {
     if (!destroyed) onChange(snapshot());
   };
@@ -74,6 +78,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
       status = 'error';
       error = 'Nie udało się rozpocząć odtwarzania. Spróbuj ponownie lub wybierz inny utwór.';
     }
+    ensurePaused();
     emit();
   };
 
@@ -131,6 +136,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
       wantsPlay = false;
       status = 'error';
       error = 'Nie udało się wczytać utworu. Spróbuj ponownie lub wybierz inny.';
+      ensurePaused();
       emit();
       return false;
     }
@@ -216,6 +222,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     wantsPlay = false;
     status = 'error';
     error = mediaErrorText(mediaError);
+    ensurePaused();
     emit();
   };
 
