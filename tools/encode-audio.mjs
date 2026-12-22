@@ -16,6 +16,8 @@ import {
 } from './verify-audio.mjs';
 
 const TARGET_BITRATE = 256000;
+// Smallest uniform reduction (0.1 dB grid) keeping every decoded track <= -1.0 dBTP.
+const UNIFORM_GAIN_DB = -3.7;
 
 function main() {
   const [mastersArg, outputArg] = process.argv.slice(2);
@@ -104,6 +106,7 @@ function main() {
       runAudioTool('ffmpeg', [
         '-v', 'error', '-xerror', '-nostdin', '-n', '-i', input,
         '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
+        '-af', `volume=${UNIFORM_GAIN_DB}dB`,
         '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '256k',
         '-movflags', '+faststart', '-fflags', '+bitexact',
         ...metadata, '-f', 'ipod', output,
@@ -118,6 +121,7 @@ function main() {
         sourceDuration,
         encodedDuration: encoded.duration,
         bitrate: encoded.bitrate,
+        truePeakDb: encoded.truePeakDb,
       });
     }
   } catch (error) {
@@ -133,14 +137,16 @@ function main() {
     console.log(
       `${result.number} ${result.title}: ${result.outputBytes} B, ` +
         `${Math.round(result.bitrate / 1000)} kb/s, ` +
-        `${result.sourceDuration.toFixed(6)} s -> ${result.encodedDuration.toFixed(6)} s`,
+        `${result.sourceDuration.toFixed(6)} s -> ${result.encodedDuration.toFixed(6)} s, ` +
+        `true peak ${result.truePeakDb.toFixed(3)} dBTP`,
     );
   }
   const duration = results.reduce((sum, result) => sum + result.sourceDuration, 0);
   console.log(
     `Total: ${results.length} tracks, ${duration.toFixed(3)} s, ` +
       `${outputTotal} B (${Math.round((outputTotal * 8) / duration)} b/s avg), ` +
-      `target ${TARGET_BITRATE / 1000} kb/s AAC-LC`,
+      `target ${TARGET_BITRATE / 1000} kb/s AAC-LC, ` +
+      `uniform gain ${UNIFORM_GAIN_DB} dB, ceiling ${AUDIO_SPEC.maxTruePeakDb} dBTP`,
   );
   console.log(`Largest: ${Math.max(...results.map((result) => result.outputBytes))} B`);
 }
