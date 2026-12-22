@@ -43,6 +43,15 @@ Keep subagent evidence inside the ignored `.work/` directory; never force-add
 it. Load each required skill at most once per session. If a skill or role is
 missing, say so and continue without faking it.
 
+## Album releases
+
+For album publishing, metadata correction or media replacement requests, read
+`docs/ALBUM_RELEASE.md`, `docs/AUDIO_STANDARD.md` and `docs/ARTWORK_STANDARD.md`
+first. Routine album additions are content-only: use the importer, add only
+`site/albums/<id>/`, `site/catalog.json` and `reports/<id>.json`, and do not
+modify application code, tests or standards. Audio/artwork standard changes are
+separate engineering decisions.
+
 ## Delivery workflow
 
 1. Read the request and the code it touches. Record BASE, decide the smallest

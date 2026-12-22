@@ -7,9 +7,9 @@
     <meta name="theme-color" content="#072125">
     <meta
       name="description"
-      content="Tech – 19:22. Posłuchaj albumu OusGroup w przeglądarce."
+      content="OusGroup — odtwarzacz albumów w przeglądarce."
     >
-    <title>Tech – 19:22 · OusGroup</title>
+    <title>OusGroup</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.js"></script>
@@ -18,26 +18,25 @@
     <a class="skip-link" href="#play-toggle">Przejdź do odtwarzacza</a>
 
     <div class="page">
-      <main class="layout">
+      <main class="layout" data-album-view hidden>
         <div class="album-intro">
+          <div class="album-picker" data-album-picker hidden>
+            <label class="album-picker-label" for="album-select">Wybierz album</label>
+            <select id="album-select" class="album-select" data-album-select></select>
+          </div>
+
           <header class="album-header">
             <h1 class="album-title">
-              <span class="artist-name">Tech</span>
+              <span class="artist-name" data-artist></span>
               <span class="title-sep" aria-hidden="true">–</span>
-              <span class="album-name">19:22</span>
+              <span class="album-name" data-album-title></span>
             </h1>
-            <p class="album-meta">OusGroup · 2026 · 10 utworów · 37 min</p>
+            <p class="album-meta" data-album-meta></p>
           </header>
 
-          <figure class="cover">
-            <img
-              src="artwork/front-640.webp"
-              srcset="artwork/front-320.webp 320w, artwork/front-640.webp 640w, artwork/front-960.webp 960w"
-              sizes="(min-width: 860px) min(34vw, 62vh, 544px), min(78vw, 34svh, 320px)"
-              width="640"
-              height="640"
-              alt="Okładka albumu Tech – 19:22: postać w kapturze i czapce New York Knicks z kieliszkiem na tle nocnego miasta w deszczu, z napisem Electric Clock 19:22 Tech u dołu."
-            >
+          <figure class="cover" data-cover-figure>
+            <img data-cover alt="">
+            <span class="cover-fallback" data-cover-fallback hidden></span>
           </figure>
         </div>
 
@@ -47,7 +46,7 @@
           </div>
           <ol id="tracklist" class="tracklist"></ol>
 
-          <details class="credits" data-credits>
+          <details class="credits" data-credits hidden>
             <summary>
               <svg class="disclosure" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
                 <path d="M9 6l6 6-6 6"></path>
@@ -60,9 +59,9 @@
       </main>
     </div>
 
-    <aside class="transport" data-player aria-label="Odtwarzacz albumu">
-      <div class="transport-notice" data-notice hidden>
-        <p class="notice-text" data-status></p>
+    <aside class="transport" data-player data-status="loading" aria-label="Odtwarzacz albumu">
+      <div class="transport-notice" data-notice>
+        <p class="notice-text" data-status-text>Ładowanie albumów…</p>
         <button type="button" class="notice-button" data-retry hidden aria-label="Spróbuj ponownie">
           Spróbuj ponownie
         </button>
@@ -85,26 +84,27 @@
             aria-label="Pozycja utworu"
             disabled
           >
-          <span class="time" data-total>1:52</span>
+          <span class="time" data-total>0:00</span>
         </div>
 
         <div class="transport-main">
           <div class="transport-track">
             <img
               class="transport-art"
-              src="artwork/front-128.webp"
-              width="128"
-              height="128"
+              data-transport-art
+              width="40"
+              height="40"
               alt=""
+              hidden
             >
             <div class="transport-meta">
-              <p class="transport-title" data-now-title>Parabola Lotu</p>
-              <p class="transport-state" data-state-text>Wybrany · 01/10</p>
+              <p class="transport-title" data-now-title></p>
+              <p class="transport-state" data-state-text></p>
             </div>
           </div>
 
           <div class="transport-controls">
-            <button type="button" class="icon-button" data-prev aria-label="Poprzedni utwór">
+            <button type="button" class="icon-button" data-prev aria-label="Poprzedni utwór" disabled>
               <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
                 <path d="M18 6 8 12l10 6V6Z"></path>
                 <path d="M6 6v12"></path>
@@ -118,6 +118,7 @@
               data-play-toggle
               data-icon="play"
               aria-label="Odtwórz"
+              disabled
             >
               <svg data-icon="play" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" focusable="false">
                 <path d="M8 5.5v13l11-6.5L8 5.5Z" fill="currentColor" stroke="none"></path>
@@ -131,7 +132,7 @@
               </svg>
             </button>
 
-            <button type="button" class="icon-button" data-next aria-label="Następny utwór">
+            <button type="button" class="icon-button" data-next aria-label="Następny utwór" disabled>
               <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
                 <path d="M6 6l10 6-10 6V6Z"></path>
                 <path d="M18 6v12"></path>

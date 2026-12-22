@@ -53,7 +53,7 @@ export function createStaticServer() {
       return;
     }
     const segments = rel.split('/');
-    if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    if (segments.some((segment) => segment === '' || segment.startsWith('.') || segment === '..')) {
       send(res, 404, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Not found\n', headOnly);
       return;
     }

@@ -3,12 +3,15 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Static album player for Tech – 19:22 by OusGroup.",
+  "description": "Static multi-album music player for OusGroup.",
   "scripts": {
     "start": "node tools/serve.mjs",
+    "verify:catalog": "node tools/verify-catalog.mjs",
     "verify:audio": "node tools/verify-audio.mjs",
+    "import:album": "node tools/import-album.mjs",
     "test": "node tests/run.mjs",
     "test:unit": "node --test tests/unit/*.test.mjs",
+    "test:integration": "node --test tests/integration/*.test.mjs",
     "test:e2e": "cypress run --browser electron"
   },
   "devDependencies": {

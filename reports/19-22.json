@@ -1,0 +1,296 @@
+{
+  "albumId": "19-22",
+  "title": "19:22",
+  "artist": "Tech",
+  "audioStandardVersion": 1,
+  "toolVersions": {
+    "ffmpeg": "ffmpeg version 8.0.1-3ubuntu2+esm5 Copyright (c) 2000-2025 the FFmpeg developers",
+    "ffprobe": "ffprobe version 8.0.1-3ubuntu2+esm5 Copyright (c) 2007-2025 the FFmpeg developers"
+  },
+  "encoding": {
+    "codec": "aac",
+    "profile": "LC",
+    "container": "m4a",
+    "codecTag": "mp4a",
+    "targetBitrateBps": 256000,
+    "bitrateRangeBps": [
+      240000,
+      280000
+    ],
+    "truePeakCeilingDb": -1,
+    "uniformGainDb": -3.7,
+    "gainSearchAttempts": null,
+    "gainNote": "Preserved from PR #7: one uniform -3.7 dB gain reduction applied to the lossless WAV masters before AAC encoding; migrated assets were not re-encoded.",
+    "fastStart": true,
+    "metadataTags": [
+      "artist",
+      "album",
+      "track",
+      "title"
+    ],
+    "processing": "single uniform album-wide gain reduction only; no compression, limiting, EQ, per-track normalization, noise reduction, resampling or lossy-to-lossy transcoding"
+  },
+  "tracks": [
+    {
+      "number": 1,
+      "title": "Parabola Lotu",
+      "src": "audio/01.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 112.419342,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 112.419002,
+        "bitrateBps": 262272,
+        "truePeakDb": -3.504470750489086,
+        "sizeBytes": 3706642,
+        "sha256": "bd842d913bf03602c0b6a9a11cb3c5da0b547f87963c04596d842517872638ad"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 2,
+      "title": "3Bit",
+      "src": "audio/02.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 311.761678,
+        "truePeakDb": 1.562
+      },
+      "output": {
+        "durationSeconds": 311.760998,
+        "bitrateBps": 259550,
+        "truePeakDb": -1.4731510674868993,
+        "sizeBytes": 10170226,
+        "sha256": "0e0628b8f2c83596e5bee4bc8acfc18070d0e101b7329a8caa5e46778c75cca5"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 3,
+      "title": "Szpony",
+      "src": "audio/03.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 210.833356,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 210.832993,
+        "bitrateBps": 266879,
+        "truePeakDb": -3.1728105909029027,
+        "sizeBytes": 7071465,
+        "sha256": "b68056a38f22c456f10dd9261e025c90b94391ddb226e68bbe657ac1d5bea871"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 4,
+      "title": "Tora! Tora!",
+      "src": "audio/04.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 279.753537,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 279.752993,
+        "bitrateBps": 264827,
+        "truePeakDb": -1.2596778507037156,
+        "sizeBytes": 9310801,
+        "sha256": "878e93a4ad244f04062770838400b3a6017cf709dbc6e8c4b982c50b0f875b14"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 5,
+      "title": "Ale Szczerze...",
+      "src": "audio/05.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 177.272744,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 177.271995,
+        "bitrateBps": 265147,
+        "truePeakDb": -3.3115859263693483,
+        "sizeBytes": 5907715,
+        "sha256": "acbb418ead7d1065397935ccce81f3538b3cd44193425a8af92baf45204a2405"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 6,
+      "title": "Pozytywka",
+      "src": "audio/06.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 160.370385,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 160.37,
+        "bitrateBps": 259394,
+        "truePeakDb": -3.0239059789639255,
+        "sizeBytes": 5229240,
+        "sha256": "672eddbe1f3ee10b02dcb7cb14f63990fbd5eb3ea1c4d7f09e56a050dcf32d5a"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 7,
+      "title": "Mój Taniec",
+      "src": "audio/07.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 268.146077,
+        "truePeakDb": -0.291
+      },
+      "output": {
+        "durationSeconds": 268.146009,
+        "bitrateBps": 265369,
+        "truePeakDb": -1.2096149476276294,
+        "sizeBytes": 8942704,
+        "sha256": "66f1007e3ec744ea484352cad4976cc3bafa904e6b17c1c8b4b489a7a85c7e9b"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 8,
+      "title": "X-Razy",
+      "src": "audio/08.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 261.58161,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 261.580998,
+        "bitrateBps": 265212,
+        "truePeakDb": -1.5558744512196725,
+        "sizeBytes": 8718690,
+        "sha256": "f959f1b83ab73186207e74a5ed06a0c0c6aa4a7040eb6050550664db2fa9ee2b"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 9,
+      "title": "Środki Masowego Peklażu",
+      "src": "audio/09.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 220.106009,
+        "truePeakDb": -0.3
+      },
+      "output": {
+        "durationSeconds": 220.106009,
+        "bitrateBps": 262073,
+        "truePeakDb": -2.372306864588543,
+        "sizeBytes": 7250171,
+        "sha256": "0e7dbb8e4da6499a29f9e7e1b0fc9fdea19765a48ffa1588f00a63fbc571e87c"
+      },
+      "verificationPassed": true
+    },
+    {
+      "number": 10,
+      "title": "Hypnotic-Tattoo",
+      "src": "audio/10.m4a",
+      "source": {
+        "codec": "pcm_s16le",
+        "container": "wav",
+        "sampleRateHz": 44100,
+        "channels": 2,
+        "durationSeconds": 214.475102,
+        "truePeakDb": 0.341
+      },
+      "output": {
+        "durationSeconds": 214.475011,
+        "bitrateBps": 261448,
+        "truePeakDb": -2.7812675859981257,
+        "sizeBytes": 7047980,
+        "sha256": "bd462f3ffdf7c9cdc821fbc1afe66de2cccb12ad2a323e996a893410f69132ac"
+      },
+      "verificationPassed": true
+    }
+  ],
+  "totals": {
+    "trackCount": 10,
+    "outputDurationSeconds": 2216.716008,
+    "outputBytes": 73355634
+  },
+  "artwork": {
+    "cover": {
+      "src": "artwork/cover.webp",
+      "width": 960,
+      "height": 960,
+      "alt": "Okładka albumu Tech – 19:22: postać w kapturze i czapce New York Knicks z kieliszkiem na tle nocnego miasta w deszczu, z napisem Electric Clock 19:22 Tech u dołu.",
+      "variants": [
+        {
+          "src": "artwork/cover-128.webp",
+          "width": 128,
+          "height": 128
+        },
+        {
+          "src": "artwork/cover-320.webp",
+          "width": 320,
+          "height": 320
+        },
+        {
+          "src": "artwork/cover-640.webp",
+          "width": 640,
+          "height": 640
+        }
+      ]
+    }
+  },
+  "verification": {
+    "passed": true,
+    "checks": [
+      "AAC-LC codec and profile",
+      "M4A/MP4 container and major brand",
+      "exactly one audio stream",
+      "stereo channels",
+      "source sample rate preserved (44100 or 48000 Hz)",
+      "measured bitrate within 240-280 kb/s for 256 kb/s target",
+      "duration within 0.001 s of the lossless source",
+      "artist/album/track/title metadata tags",
+      "fast-start layout (moov before mdat)",
+      "complete full decode",
+      "decoded True Peak at or below -1.0 dBTP",
+      "physical file size sanity check"
+    ]
+  },
+  "warnings": [
+    "Source masters already carry peaks above -1.0 dBTP (strongest on tracks 02 and 10); the uniform gain reduces decoded AAC peaks but does not repair clipping already present in the masters.",
+    "Audible playback, perceptual quality, hardware support and network behavior are not listening-tested by the importer."
+  ]
+}

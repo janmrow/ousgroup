@@ -8,50 +8,103 @@ web
 
 ## Audience and listener task
 
-A listener arriving from a link on a phone or computer should recognise the release
-and be able to start listening without an account.
+A listener arriving from a link on a phone or computer should recognise the
+release and be able to start listening without an account. When OusGroup has
+multiple releases, the listener can recognise and select an available album and
+then identify its artist, title, artwork and tracklist.
 
 ## Known facts
 
-- OusGroup is an independent music project; its first release is the 2026 album `19:22` by
-  `Tech`.
+- OusGroup is an independent music project. The current catalog contains one
+  release: the 2026 album `19:22` by `Tech` (ten tracks; mix/master credits from
+  the supplied tracklist are Mix & Master: Michos for 01 and 03–09, Tech for 02,
+  Hugiz for 10; track 10 is marked Bonus Track).
 - `19:22` is the album title, not a duration or elapsed-time display.
-- Supplied release materials contain ten WAV masters, `front.png`, `back.png` and
-  `Tracklista.txt`; the web release delivers each track once as AAC-LC 256 kb/s in an
-  MPEG-4 audio container (`audio/NN.m4a`, `audio/mp4`, `mp4a.40.2`) derived directly from
-  the original lossless WAV masters with a single uniform −3.7 dB gain reduction and
-  verified decoded True Peak ≤ −1.0 dBTP, plus sRGB WebP derivatives of the front
-  artwork. There are no MP3, Ogg Opus or FLAC delivery assets.
-- Listeners get one canonical high-quality audio source per track and make no decision
-  about quality or format. There is no quality selector, lossless playback mode, format
-  prioritization, codec fallback, pending quality change, quality preference persistence
-  or quality hint. The obsolete `ousgroup.quality` localStorage value is ignored.
-- AAC-LC was chosen for high-quality music playback, broad modern browser compatibility,
-  reasonable asset size and minimal implementation complexity. It is lossy and is never
-  advertised as lossless.
-- The tracklist is ordered 01–10: Parabola Lotu, 3Bit, Szpony, Tora! Tora!,
-  Ale Szczerze..., Pozytywka, Mój Taniec, X-Razy, Środki Masowego Peklażu and
-  Hypnotic-Tattoo (Bonus Track). Credits from the tracklist: Mix & Master by Michos
-  for 01 and 03–09, Tech for 02, Hugiz for 10.
-- The page is static HTML, CSS and JavaScript modules under `/ousgroup/` using one
-  native audio element, relative paths, no external fonts, no runtime dependencies
-  and no backend. Audio uses native browser decoding and static URLs; repeated
-  playback may reuse browser HTTP cache but retention is not guaranteed, and no
-  application-managed media cache or offline mode is provided.
-- The transport, tracklist and artwork palette are grounded in the supplied covers:
-  the square front is shown in its natural proportions, and the back's dark teal to
-  burnt orange palette and tight numbered rhythm guide the HTML tracklist without
-  duplicating the printed list.
+- The site is a static, data-driven multi-album player under `/ousgroup/`:
+  `site/catalog.json` lists album IDs in presentation order; each release is a
+  self-contained directory `site/albums/<id>/` with `album.json`, `artwork/*.webp`
+  and audio `audio/NN.m4a`. Album-specific title/artist/track facts are not
+  hardcoded in application logic. Plain HTML, CSS and JavaScript modules, one
+  native audio element, relative URLs, no external fonts, no runtime dependencies
+  and no backend; album/artwork URLs resolve relative to each album manifest.
+- With one catalog entry the listener experience stays the current simple page
+  with no release picker or empty navigation. With multiple entries a restrained
+  native `<select>` labelled "Wybierz album" appears above the album heading,
+  with options in catalog order (`artist – title · year`); single-album behavior
+  remains otherwise unchanged. All album manifests are fetched at boot (small
+  metadata only) to populate the picker without duplicating metadata in the
+  catalog; audio and artwork are not downloaded by browsing the picker, and audio
+  is only requested on a playback gesture.
+- Selecting another album stops the previous playback, starts the selected album
+  idle at track 01, never autoplays, keeps volume/muted preference, updates
+  artwork/title/meta/tracklist/credits/document title/Media Session, and keeps
+  previous/next/automatic progression/ended replay within the active album.
+  Stale audio events, play() promises, seek previews and load attempts are
+  guarded; catalog or album manifest loading failures disable the transport and
+  show a Polish error with an explicit retry rather than a functional-looking
+  player. Artwork load failure keeps a surface box with the supplied alt text and
+  never shows a previous album's cover.
+- Audio standard version 1: every track is delivered once as AAC-LC 256 kb/s
+  (accepted measured band 240–280 kb/s) in an M4A/MP4 container (`mp4a`, major
+  brand M4A), stereo, source sample rate preserved without resampling for at
+  least 44.1 kHz and 48 kHz, fast start, one stream, metadata tags, complete
+  decode and decoded True Peak ≤ -1.0 dBTP. There is no quality selector,
+  lossless playback mode, format prioritization, codec fallback or quality
+  preference; the obsolete `ousgroup.quality` localStorage value is ignored.
+  AAC is lossy and is never advertised as lossless.
+- The migrated `19-22` release preserves all PR #7 delivered assets
+  byte-for-byte: ten M4A files with their original uniform −3.7 dB gain reduction
+  (applied to the original lossless WAV masters before encoding, never
+  re-encoded during migration), original track order/titles/durations/credits and
+  the sRGB WebP cover derivatives (128/320/640/960 px). Source masters remain
+  outside the repository; their clipping and decoded True Peak facts are recorded
+  in `reports/19-22.json`.
+- Future albums are imported from lossless WAV/FLAC masters with a documented
+  source manifest using `npm run import:album -- <source-dir> [--dry-run]
+  [--replace]`. The importer validates metadata/paths, analyzes actual source
+  codecs/rates/channels, encodes once per track from lossless sources, derives a
+  bounded album-specific uniform gain reduction on a 0.1 dB grid (0–12 dB cap)
+  from decoded AAC True Peak (never reusing an earlier album's gain), converts
+  supplied artwork to WebP sRGB without cropping/stretching/recoloring/upscaling
+  (cover cap ~1200 px longest side, optional back ~1920 px, responsive cover
+  variants), stages and verifies everything, writes `reports/<id>.json` outside
+  the site, then atomically updates the album directory and catalog with rollback
+  on failure. No compression/limiting/EQ/per-track normalization/resampling or
+  lossy-to-lossy transcoding is applied. The importer never modifies sources and
+  never commits/pushes/deploys.
+- `docs/AUDIO_STANDARD.md`, `docs/ARTWORK_STANDARD.md`, `docs/ALBUM_RELEASE.md`
+  and `docs/templates/album.json` are the authoritative standards/workflow.
+  `npm run verify:catalog` (FFmpeg-free) checks metadata, canonical paths/files,
+  basic MP4/WebP integrity, size limits and reports; `npm run verify:audio`
+  (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification. Current
+  published site size is about 73.6 MB decimal, well below the documented
+  800 MB early-warning threshold, 1 GB GitHub Pages published-site limit, 50 MiB
+  Git per-file warning, 100 MiB hard file limit and 100 GB/month soft bandwidth
+  limit (bandwidth is not measurable from the tree).
+- Listening uses native browser decoding and static relative URLs with lazy
+  `<audio preload="none">`; repeated playback may reuse browser HTTP cache but
+  retention/offline playback is not guaranteed, and no application-managed media
+  cache, service worker or backend exists. Transport/tracklist/artwork palette
+  is grounded in the supplied covers (square front shown in natural proportions,
+  dark teal to burnt orange palette and numbered rhythm guide the tracklist
+  without duplicating the printed list). The UI remains Polish, mobile-first,
+  keyboard accessible with visible focus and a live status region.
 
 ## Open questions
 
-- Publication terms and rights for the recordings and artwork are not documented in
-  this repository; the MIT licence covers code only and grants no licence to music or
-  artwork.
-- Physical-device listening and browser coverage (iOS/iPadOS 18+, Android 10+, macOS,
-  Windows 10/11, mainstream Linux, Chrome, Safari, Edge, Firefox) and real network
-  interruption still need manual confirmation before treating the release as verified on
-  hardware. AAC-LC playback may depend on available system codecs in some Linux browser
-  configurations; no legacy codec fallback is provided. Automated CI tests run in
-  Electron/Chromium only; the Cypress suite was also validated locally in Chrome 160 and
-  Firefox 151, while Safari, Edge, mobile and physical devices remain unverified.
+- Publication terms and rights for the recordings and artwork are not documented
+  in this repository; the MIT licence covers code and tests only and grants no
+  licence to music or artwork. Future releases require confirmed publication
+  authorization before import/publishing.
+- Physical-device listening and browser coverage (iOS/iPadOS 18+, Android 10+,
+  macOS, Windows 10/11, mainstream Linux, Chrome, Safari, Edge, Firefox) and real
+  network interruption still need manual confirmation before treating a release
+  as verified on hardware. AAC-LC playback may depend on available system codecs
+  in some Linux browser configurations; no legacy codec fallback is provided.
+  Automated tests run in Electron/Chromium only. Chrome, Firefox, Safari, Edge,
+  mobile and physical devices remain unverified in this environment.
+  Multi-album selection was exercised with small synthetic fixture albums in
+  tests, not by adding a fake production release.
+- Source masters for `19:22` are not in the repository, so their original
+  SHA-256 checksums cannot be recorded in `reports/19-22.json`; delivered M4A
+  output checksums are recorded and the audio bytes match PR #7.

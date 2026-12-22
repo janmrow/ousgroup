@@ -19,6 +19,7 @@ function mediaErrorText(mediaError) {
 }
 
 export function createPlayer({ audio, tracks, onChange = () => {} }) {
+  let albumTracks = tracks;
   let selectedIndex = 0;
   let status = 'idle';
   let error = null;
@@ -37,7 +38,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     currentTime,
     duration,
     canSeek: duration !== null && loaded && status !== 'error' && status !== 'idle',
-    canNext: selectedIndex < tracks.length - 1,
+    canNext: selectedIndex < albumTracks.length - 1,
     error,
   });
 
@@ -119,7 +120,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const loadSource = (index) => {
-    const source = tracks[index]?.src;
+    const source = albumTracks[index]?.src;
     loaded = true;
     loadedIndex = index;
     currentTime = 0;
@@ -144,7 +145,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const loadTrack = (index, autoplay) => {
-    if (destroyed || index < 0 || index >= tracks.length) return;
+    if (destroyed || index < 0 || index >= albumTracks.length) return;
     attempt += 1;
     wantsPlay = false;
     selectedIndex = index;
@@ -161,13 +162,13 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const onLoadedMetadata = () => {
-    if (destroyed) return;
+    if (destroyed || !loaded) return;
     syncTiming();
     emit();
   };
 
   const onTimeUpdate = () => {
-    if (destroyed) return;
+    if (destroyed || !loaded) return;
     syncTiming();
     emit();
   };
@@ -205,7 +206,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     syncTiming();
     attempt += 1;
     wantsPlay = false;
-    if (selectedIndex < tracks.length - 1) {
+    if (selectedIndex < albumTracks.length - 1) {
       loadTrack(selectedIndex + 1, true);
       return;
     }
@@ -215,7 +216,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const handleMediaError = (mediaError) => {
-    if (destroyed || switching || !mediaError) return;
+    if (destroyed || switching || !loaded || !mediaError) return;
     attempt += 1;
     wantsPlay = false;
     status = 'error';
@@ -225,7 +226,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   };
 
   const onSeeked = () => {
-    if (destroyed) return;
+    if (destroyed || !loaded) return;
     syncTiming();
     emit();
   };
@@ -246,8 +247,40 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   }
 
   function playTrack(index) {
-    if (destroyed || index < 0 || index >= tracks.length) return;
+    if (destroyed || index < 0 || index >= albumTracks.length) return;
     loadTrack(index, true);
+  }
+
+  function selectAlbum(nextTracks) {
+    if (destroyed) return;
+    if (!Array.isArray(nextTracks) || nextTracks.length === 0) {
+      throw new Error('selectAlbum requires a non-empty track list');
+    }
+    attempt += 1;
+    wantsPlay = false;
+    status = 'idle';
+    error = null;
+    selectedIndex = 0;
+    currentTime = 0;
+    duration = null;
+    loaded = false;
+    loadedIndex = -1;
+    switching = false;
+    if (!audio.paused) {
+      try {
+        audio.pause();
+      } catch {
+        // The element may already be paused or unavailable.
+      }
+    }
+    try {
+      audio.removeAttribute?.('src');
+      audio.load?.();
+    } catch {
+      // Clearing the old source is best-effort; the stale-event guards still apply.
+    }
+    albumTracks = nextTracks;
+    emit();
   }
 
   function play() {
@@ -296,7 +329,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
   }
 
   function activateTrack(index) {
-    if (destroyed || index < 0 || index >= tracks.length) return;
+    if (destroyed || index < 0 || index >= albumTracks.length) return;
     if (status === 'ended') {
       playTrack(index);
     } else if (index === selectedIndex) {
@@ -308,7 +341,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   function next() {
     if (destroyed) return;
-    if (selectedIndex >= tracks.length - 1) return;
+    if (selectedIndex >= albumTracks.length - 1) return;
     const autoplay = status === 'playing' || status === 'loading' || status === 'buffering';
     if (!loaded && status === 'idle') {
       selectedIndex += 1;
@@ -429,6 +462,7 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
     toggle,
     playTrack,
     activateTrack,
+    selectAlbum,
     next,
     previous,
     seek,
