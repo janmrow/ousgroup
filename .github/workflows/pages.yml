@@ -29,10 +29,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium webkit
+
       - name: Verify catalog
         run: npm run verify:catalog
 
-      - name: Run unit and E2E tests
+      - name: Run unit, E2E and mobile tests
         run: npm test
 
       - name: Upload Cypress screenshots on failure
@@ -54,6 +57,8 @@ jobs:
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
     permissions:
       contents: read
       pages: write
@@ -65,3 +70,30 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  production-smoke:
+    needs: deploy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Chromium for production smoke
+        run: npx playwright install --with-deps chromium
+
+      - name: Run production smoke
+        env:
+          PRODUCTION_URL: ${{ needs.deploy.outputs.page_url }}
+        run: node tools/smoke-production.mjs

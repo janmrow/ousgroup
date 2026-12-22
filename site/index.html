@@ -11,8 +11,88 @@
     >
     <title>OusGroup</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css">
-    <script type="module" src="app.js"></script>
+    <link rel="stylesheet" href="styles.css?v=1606a5c103a9">
+    <script>
+      (() => {
+        const MESSAGE = 'Nie udało się wczytać albumów. Odśwież stronę i spróbuj ponownie.';
+        const TIMEOUT_MS = 15000;
+        let state = 'loading';
+        let timer = 0;
+        let retryButton = null;
+        const reloadFresh = () => {
+          const url = new URL(window.location.href);
+          url.searchParams.set('_ousgroup_refresh', String(Date.now()));
+          window.location.replace(url.href);
+        };
+        const revealFailure = (error) => {
+          if (state === 'ready' || state === 'failed') return;
+          state = 'failed';
+          clearTimeout(timer);
+          console.error('OusGroup bootstrap failed:', error);
+          const apply = () => {
+            const catalog = document.querySelector('[data-catalog-view]');
+            const album = document.querySelector('[data-album-view]');
+            const transport = document.querySelector('[data-player]');
+            const notice = document.querySelector('[data-notice]');
+            const status = document.querySelector('[data-status-text]');
+            const retry = document.querySelector('[data-retry]');
+            const live = document.querySelector('[data-live]');
+            if (catalog) catalog.hidden = true;
+            if (album) album.hidden = true;
+            if (transport) transport.hidden = true;
+            if (notice) {
+              notice.hidden = false;
+              notice.dataset.kind = 'error';
+            }
+            if (status) status.textContent = MESSAGE;
+            if (live) live.textContent = MESSAGE;
+            if (retry) {
+              retry.hidden = false;
+              if (retryButton !== retry) {
+                retryButton = retry;
+                retry.addEventListener('click', reloadFresh);
+              }
+            }
+            document.title = 'OusGroup';
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', apply, { once: true });
+          } else {
+            apply();
+          }
+        };
+        window.OusGroupBootstrap = {
+          ready() {
+            state = 'ready';
+            clearTimeout(timer);
+            if (retryButton) retryButton.removeEventListener('click', reloadFresh);
+            retryButton = null;
+          },
+          fail(error) {
+            revealFailure(error ?? new Error('bootstrap failure'));
+          },
+        };
+        window.addEventListener(
+          'error',
+          (event) => {
+            if (state === 'ready' || state === 'failed') return;
+            const target = event.target;
+            if (target === window) {
+              revealFailure(event.error ?? new Error(event.message || 'initialization error'));
+            } else if (target && target.tagName === 'SCRIPT') {
+              revealFailure(new Error(`failed to load ${target.src || 'script'}`));
+            }
+          },
+          true,
+        );
+        window.addEventListener('unhandledrejection', (event) => {
+          if (state === 'ready' || state === 'failed') return;
+          revealFailure(event.reason ?? new Error('unhandled rejection'));
+        });
+        timer = window.setTimeout(() => revealFailure(new Error('bootstrap timeout')), TIMEOUT_MS);
+      })();
+    </script>
+    <script type="module" src="app.js?v=1606a5c103a9"></script>
   </head>
   <body>
     <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>
