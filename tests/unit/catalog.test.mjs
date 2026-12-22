@@ -1,0 +1,299 @@
+// tools/catalog.mjs + tools/verify-catalog.mjs contracts: strict published
+// and source manifest schemas, safe relative paths, real release dates,
+// publication-size limits, symlink-safe source loading, and whole-site
+// verification of the real tree plus synthetic temp sites. No FFmpeg.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import {
+  checkPublicationSize,
+  isSafeRelativePath,
+  isValidAlbumId,
+  isValidReleaseDate,
+  loadSourceAlbum,
+  PUBLICATION_LIMITS,
+  sha256File,
+  validateCatalogDocument,
+  validatePublishedAlbumManifest,
+  validateSourceManifest,
+} from '../../tools/catalog.mjs';
+import { verifyAlbumDirectory, verifySiteCatalog } from '../../tools/verify-catalog.mjs';
+import { makeMp4Bytes, makeWebpBytes, writeMinimalSite, writeSourceAlbum } from './test-helpers.mjs';
+
+const SITE_ROOT = resolve(fileURLToPath(new URL('../../site', import.meta.url)));
+const published = JSON.parse(readFileSync(join(SITE_ROOT, 'albums', '19-22', 'album.json'), 'utf8'));
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(label) {
+  const dir = mkdtempSync(join(tmpdir(), `ousgroup-${label}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function validSourceManifest() {
+  return {
+    version: 1,
+    id: 'test-album',
+    title: 'Test Łódź',
+    artist: 'Test Œuvre',
+    releaseDate: '2024-02-29',
+    credits: [{ role: 'Producer', name: 'Pat' }],
+    artwork: {
+      cover: { source: 'art/cover.png', alt: 'Cover alt', credits: 'Cover Person' },
+      back: { source: 'back.jpg' },
+    },
+    tracks: [
+      { number: 1, title: 'One', source: 'audio/one.wav' },
+      { number: 2, title: 'Two', source: 'audio/two.flac', bonus: true },
+    ],
+  };
+}
+
+test('the real published manifest and catalog validate cleanly', () => {
+  assert.deepEqual(validatePublishedAlbumManifest(clone(published)), []);
+  assert.deepEqual(validateCatalogDocument({ version: 1, albums: ['19-22'] }), []);
+  assert.deepEqual(validateSourceManifest(validSourceManifest()), []);
+});
+
+test('validateCatalogDocument rejects wrong version, empty/duplicate/invalid ids and unknown keys', () => {
+  const cases = [
+    [{ version: 2, albums: ['a'] }, /version must be 1/],
+    [{ albums: ['a'] }, /version must be 1/],
+    [{ version: 1, albums: [] }, /non-empty array/],
+    [{ version: 1, albums: 'a' }, /non-empty array/],
+    [{ version: 1, albums: ['a', 'a'] }, /duplicate album ID/i],
+    [{ version: 1, albums: ['Bad_Id'] }, /filesystem-safe album ID/],
+    [{ version: 1, albums: ['-bad'] }, /filesystem-safe album ID/],
+    [{ version: 1, albums: ['ok'], extra: true }, /extra is not part of the album metadata contract/],
+    [null, /must contain a JSON object/],
+    [[], /must contain a JSON object/],
+  ];
+  for (const [doc, pattern] of cases) {
+    assert.match(validateCatalogDocument(doc).join('; '), pattern, JSON.stringify(doc));
+  }
+  assert.equal(isValidAlbumId('a-1-b'), true);
+  assert.equal(isValidAlbumId('ABC'), false);
+  assert.equal(isValidAlbumId('a'.repeat(65)), false);
+});
+
+test('validatePublishedAlbumManifest enforces audioStandard, strict keys, sequential numbering, canonical srcs and artwork rules', () => {
+  const mutations = [
+    ['missing audioStandard', (m) => { delete m.audioStandard; }, /audioStandard must be 1/],
+    ['wrong audioStandard', (m) => { m.audioStandard = 2; }, /audioStandard must be 1/],
+    ['unknown top-level key', (m) => { m.masteredBy = 'X'; }, /masteredBy is not part of/],
+    ['unknown track key', (m) => { m.tracks[0].bitrate = 256; }, /bitrate is not part of/],
+    ['non-sequential track number', (m) => { m.tracks[1].number = 3; m.tracks[1].src = 'audio/03.m4a'; }, /sequentially 1\.\.N/],
+    ['duplicate track number', (m) => { m.tracks[1].number = 1; m.tracks[1].src = 'audio/01.m4a'; }, /duplicate track number 1/],
+    ['wrong track src', (m) => { m.tracks[0].src = 'audio/track1.m4a'; }, /src must be "audio\/01\.m4a"/],
+    ['zero duration', (m) => { m.tracks[0].duration = 0; }, /duration must be a finite number/],
+    ['empty title', (m) => { m.tracks[0].title = ' '; }, /must be a non-empty string/],
+    ['cover src not canonical', (m) => { m.artwork.cover.src = 'artwork/front.webp'; }, /src must be "artwork\/cover\.webp"/],
+    ['cover without alt', (m) => { delete m.artwork.cover.alt; }, /alt must be a non-empty string/],
+    ['variant not smaller than main', (m) => { m.artwork.cover.variants[0].width = 960; }, /smaller than the main cover/],
+    ['variant duplicating main src', (m) => { m.artwork.cover.variants[0].src = 'artwork/cover.webp'; }, /duplicates another artwork/],
+    ['bad credits shape', (m) => { m.credits = [{ role: 'X' }]; }, /name must be a non-empty string/],
+    ['unknown artwork key', (m) => { m.artwork.thumbnail = {}; }, /thumbnail is not part of/],
+  ];
+  for (const [label, mutate, pattern] of mutations) {
+    const manifest = clone(published);
+    mutate(manifest);
+    assert.match(validatePublishedAlbumManifest(manifest).join('; '), pattern, label);
+  }
+});
+
+test('validateSourceManifest requires source paths (not published src/duration/audioStandard) and accepts optional back artwork/credits', () => {
+  const manifest = validSourceManifest();
+  assert.deepEqual(validateSourceManifest(manifest), []);
+
+  const withPublishedTrack = clone(manifest);
+  withPublishedTrack.tracks[0] = { number: 1, title: 'One', src: 'audio/01.m4a', duration: 2 };
+  assert.match(validateSourceManifest(withPublishedTrack).join('; '), /src is not part of|source must be a safe relative path/);
+
+  const withAudioStandard = clone(manifest);
+  withAudioStandard.audioStandard = 1;
+  assert.match(validateSourceManifest(withAudioStandard).join('; '), /audioStandard is not part of/);
+
+  const badExtension = clone(manifest);
+  badExtension.tracks[0].source = 'audio/one.mp3';
+  // Schema layer allows any safe relative source path; the codec/container
+  // match is enforced by validateLosslessSource against actual probing
+  // (covered in verify-audio.test.mjs). The manifest layer must still
+  // reject unsafe paths and duplicate mappings:
+  assert.deepEqual(validateSourceManifest(badExtension), []);
+  const duplicate = clone(manifest);
+  duplicate.tracks[1].source = duplicate.tracks[0].source;
+  assert.match(validateSourceManifest(duplicate).join('; '), /duplicates another track source/);
+
+  const publishedCover = clone(manifest);
+  publishedCover.artwork.cover = { src: 'artwork/cover.webp', width: 10, height: 10, alt: 'x' };
+  assert.match(
+    validateSourceManifest(publishedCover).join('; '),
+    /source must be a safe relative path|src is not part of/,
+  );
+
+  const badArtworkExtension = clone(manifest);
+  badArtworkExtension.artwork.cover.source = 'art/cover.gif';
+  assert.match(validateSourceManifest(badArtworkExtension).join('; '), /must use one of/);
+});
+
+test('isSafeRelativePath accepts contained relative paths and rejects traversal, absolute, scheme, backslash and query forms', () => {
+  for (const ok of ['audio/01.m4a', 'artwork/cover.webp', 'a.wav', 'sub/dir/file.flac']) {
+    assert.equal(isSafeRelativePath(ok), true, ok);
+  }
+  for (const bad of ['', '../x.wav', 'a/../b.wav', '/abs.wav', 'a//b.wav', 'a/./b.wav', 'a\\b.wav', 'https://x/y.wav', 'a.wav?x=1', 'a.wav#frag', '~x.wav', 'C:/x.wav', './a.wav']) {
+    assert.equal(isSafeRelativePath(bad), false, JSON.stringify(bad));
+  }
+});
+
+test('isValidReleaseDate accepts YYYY and real calendar dates only', () => {
+  for (const ok of ['2026', '1000', '9999', '2024-02-29', '2023-01-31']) {
+    assert.equal(isValidReleaseDate(ok), true, ok);
+  }
+  for (const bad of ['26', '2026-13-01', '2023-02-29', '2026-02-30', '2026-1-1', 'abcd', '', 2026, null]) {
+    assert.equal(isValidReleaseDate(bad), false, String(bad));
+  }
+  // And the manifest validator surfaces it:
+  const manifest = clone(published);
+  manifest.releaseDate = '2023-02-29';
+  assert.match(validatePublishedAlbumManifest(manifest).join('; '), /releaseDate must be YYYY/);
+});
+
+test('checkPublicationSize pins the 800 MB/1 GB site and 50/100 MiB per-file thresholds', () => {
+  assert.deepEqual(PUBLICATION_LIMITS.siteWarningBytes, 800_000_000);
+  assert.deepEqual(PUBLICATION_LIMITS.siteMaxBytes, 1_000_000_000);
+  assert.deepEqual(PUBLICATION_LIMITS.fileWarningBytes, 50 * 1024 * 1024);
+  assert.deepEqual(PUBLICATION_LIMITS.fileMaxBytes, 100 * 1024 * 1024);
+
+  const at = (total, files = []) => checkPublicationSize(total, files);
+  assert.deepEqual(at(PUBLICATION_LIMITS.siteWarningBytes - 1), { errors: [], warnings: [] });
+  assert.equal(at(PUBLICATION_LIMITS.siteWarningBytes).warnings.length, 1);
+  assert.equal(at(PUBLICATION_LIMITS.siteWarningBytes).errors.length, 0);
+  assert.equal(at(PUBLICATION_LIMITS.siteMaxBytes).errors.length, 0, 'exactly 1 GB is not over the limit');
+  assert.match(at(PUBLICATION_LIMITS.siteMaxBytes + 1).errors.join('; '), /exceeds the GitHub Pages 1 GB/);
+
+  const file = (bytes) => ({ path: 'site/x.bin', bytes });
+  assert.deepEqual(at(0, [file(PUBLICATION_LIMITS.fileWarningBytes - 1)]), { errors: [], warnings: [] });
+  assert.equal(at(0, [file(PUBLICATION_LIMITS.fileWarningBytes)]).warnings.length, 1);
+  assert.equal(at(0, [file(PUBLICATION_LIMITS.fileMaxBytes)]).errors.length, 0);
+  assert.match(at(0, [file(PUBLICATION_LIMITS.fileMaxBytes + 1)]).errors.join('; '), /100 MiB/);
+  assert.match(at(NaN).errors.join('; '), /size is invalid/);
+});
+
+test('loadSourceAlbum resolves contained sources and rejects a symlink track source', () => {
+  const root = tempDir('source-load');
+  const sourceDir = join(root, 'album');
+  const manifest = validSourceManifest();
+  // writeSourceAlbum defaults differ; build this manifest's exact layout.
+  mkdirSync(join(sourceDir, 'art'), { recursive: true });
+  mkdirSync(join(sourceDir, 'audio'), { recursive: true });
+  writeFileSync(join(sourceDir, 'album.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  for (const rel of ['art/cover.png', 'back.jpg', 'audio/one.wav', 'audio/two.flac']) {
+    writeFileSync(join(sourceDir, ...rel.split('/')), `bytes of ${rel}`);
+  }
+
+  const loaded = loadSourceAlbum(sourceDir);
+  assert.equal(loaded.manifest.id, 'test-album');
+  assert.equal(loaded.tracks.length, 2);
+  assert.ok(loaded.tracks[0].sourcePath.endsWith(join('audio', 'one.wav')));
+  assert.ok(loaded.artwork.cover.sourcePath.endsWith(join('art', 'cover.png')));
+  assert.ok(loaded.artwork.back.sourcePath.endsWith('back.jpg'));
+
+  // Replace one track file with a symlink to a real file inside the source:
+  // containment must reject the symlink component itself.
+  const outside = join(root, 'outside.wav');
+  writeFileSync(outside, 'outside bytes');
+  rmSync(join(sourceDir, 'audio', 'one.wav'));
+  symlinkSync(outside, join(sourceDir, 'audio', 'one.wav'));
+  assert.throws(() => loadSourceAlbum(sourceDir), /must not traverse a symbolic link/);
+});
+
+test('loadSourceAlbum rejects duplicate track source mappings at manifest validation', () => {
+  const root = tempDir('source-dupe');
+  const sourceDir = join(root, 'album');
+  const manifest = validSourceManifest();
+  manifest.tracks[1].source = manifest.tracks[0].source;
+  writeSourceAlbum(sourceDir, {
+    id: manifest.id,
+    title: manifest.title,
+    artist: manifest.artist,
+    tracks: manifest.tracks,
+  });
+  assert.throws(() => loadSourceAlbum(sourceDir), /duplicates another track source/);
+});
+
+test('sha256File matches a known digest', () => {
+  const root = tempDir('sha');
+  const file = join(root, 'hello.txt');
+  writeFileSync(file, 'hello world');
+  // NOTE: the digest literal supplied in the follow-up was only 61 hex
+  // chars (verified by regex length check), so it cannot be a SHA-256
+  // digest; assert against the stdlib digest + 64-hex format instead.
+  assert.match(sha256File(file), /^[0-9a-f]{64}$/);
+  assert.equal(sha256File(file), createHash('sha256').update('hello world').digest('hex'));
+});
+
+test('verifySiteCatalog passes on the real repository tree and verifyAlbumDirectory on 19-22', () => {
+  const albumResult = verifyAlbumDirectory(join(SITE_ROOT, 'albums', '19-22'), '19-22');
+  assert.deepEqual(albumResult.errors, []);
+  assert.equal(albumResult.album.id, '19-22');
+
+  const siteResult = verifySiteCatalog(SITE_ROOT);
+  assert.deepEqual(siteResult.errors, []);
+  assert.deepEqual(siteResult.albums, ['19-22']);
+  assert.ok(siteResult.totalBytes > 0);
+  assert.ok(siteResult.fileCount >= 6 + 1 + 10 + 4, 'root files + manifest + tracks + artwork are counted');
+});
+
+test('verifySiteCatalog on a synthetic site detects unexpected files, legacy assets, missing reports and dimension mismatches', () => {
+  const root = tempDir('site-verify');
+  const { siteRoot, reportsDir, albumDir } = writeMinimalSite(root);
+  assert.deepEqual(verifySiteCatalog(siteRoot, { reportsDir }).errors, [], 'minimal site passes');
+
+  // Unexpected published file.
+  writeFileSync(join(siteRoot, 'extra.txt'), 'junk');
+  let result = verifySiteCatalog(siteRoot, { reportsDir });
+  assert.match(result.errors.join('\n'), /extra\.txt: unexpected published file/);
+  rmSync(join(siteRoot, 'extra.txt'));
+
+  // Legacy/master audio inside the album directory.
+  writeFileSync(join(albumDir, 'audio', '01.mp3'), 'junk');
+  result = verifySiteCatalog(siteRoot, { reportsDir });
+  assert.match(result.errors.join('\n'), /01\.mp3: unexpected legacy\/master audio asset/);
+  rmSync(join(albumDir, 'audio', '01.mp3'));
+
+  // Hidden staging file is an unexpected published file, never silently OK.
+  writeFileSync(join(siteRoot, '.staging-junk'), 'junk');
+  result = verifySiteCatalog(siteRoot, { reportsDir });
+  assert.match(result.errors.join('\n'), /unexpected published file/);
+  rmSync(join(siteRoot, '.staging-junk'));
+
+  // Missing report fails by default and passes when reports are not checked.
+  rmSync(join(reportsDir, 'existing-1.json'));
+  result = verifySiteCatalog(siteRoot, { reportsDir });
+  assert.match(result.errors.join('\n'), /reports\/existing-1\.json/);
+  assert.deepEqual(verifySiteCatalog(siteRoot, { reportsDir, checkReports: false }).errors, []);
+
+  // WebP dimension mismatch against metadata.
+  writeFileSync(join(albumDir, 'artwork', 'cover.webp'), makeWebpBytes(32, 32));
+  result = verifySiteCatalog(siteRoot, { reportsDir, checkReports: false });
+  assert.match(result.errors.join('\n'), /WebP dimensions 32x32 do not match metadata 64x64/);
+
+  // MP4 without an mp4a sample entry fails the album integrity check.
+  writeFileSync(join(albumDir, 'artwork', 'cover.webp'), makeWebpBytes(64, 64));
+  writeFileSync(join(albumDir, 'audio', '01.m4a'), makeMp4Bytes(2, { includeMp4a: false }));
+  result = verifySiteCatalog(siteRoot, { reportsDir, checkReports: false });
+  assert.match(result.errors.join('\n'), /no mp4a sample entry/);
+});

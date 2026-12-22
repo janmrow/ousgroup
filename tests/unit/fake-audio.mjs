@@ -21,6 +21,8 @@ export class FakeAudio extends EventTarget {
     this.pauseCalls = 0;
     this.loadCalls = 0;
     this.srcHistory = [];
+    this.removedAttributes = [];
+    this._attributes = new Map();
     // No canPlayType()/support() probing: the player has one canonical
     // source per track and must never probe or select a format. If it
     // regresses to probing, these tests fail instead of silently passing
@@ -53,6 +55,43 @@ export class FakeAudio extends EventTarget {
     this.paused = true;
     this.ended = false;
     this.error = null;
+  }
+
+  // Attribute surface used by album switching (player.selectAlbum clears the
+  // old source with removeAttribute('src') + load()). Clearing `src` must
+  // empty src/currentSrc without recording a new source load in srcHistory;
+  // the following load() then resets timing/paused/error like a real element
+  // with no source. Other attributes are tracked for completeness.
+  getAttribute(name) {
+    if (name === 'src') return this._src === '' ? null : this._src;
+    return this._attributes.has(name) ? this._attributes.get(name) : null;
+  }
+
+  hasAttribute(name) {
+    if (name === 'src') return this._src !== '';
+    return this._attributes.has(name);
+  }
+
+  setAttribute(name, value) {
+    if (name === 'src') {
+      this.src = String(value);
+      return;
+    }
+    this._attributes.set(name, String(value));
+  }
+
+  removeAttribute(name) {
+    this.removedAttributes.push(name);
+    if (name === 'src') {
+      this._src = '';
+      this._currentTime = 0;
+      this.duration = NaN;
+      this.paused = true;
+      this.ended = false;
+      this.error = null;
+      return;
+    }
+    this._attributes.delete(name);
   }
 
   emit(type) {
