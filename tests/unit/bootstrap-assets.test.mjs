@@ -33,6 +33,12 @@ test('index.html, app.js and player import carry one matching relative release t
     html.indexOf('window.OusGroupBootstrap') < html.indexOf('href="styles.css'),
     'fallback is installed before the stylesheet so a stalled styles.css cannot block it',
   );
+  const srOnlyRule = /<style>[\s\S]*?\.sr-only[\s\S]*?position:\s*absolute/.exec(html);
+  assert.ok(srOnlyRule, 'inline .sr-only rule present in index.html');
+  assert.ok(
+    srOnlyRule.index < html.indexOf('href="styles.css'),
+    'inline .sr-only rule appears before the stylesheet link',
+  );
   assert.match(html, /<link[^>]*href="styles\.css\?v=[0-9a-f]+"/, 'relative stylesheet URL');
   assert.match(html, /<script[^>]*src="app\.js\?v=[0-9a-f]+"/, 'relative module URL');
 });
