@@ -543,7 +543,7 @@ function updateAlbumDom() {
   if (srcsetEntries.length > 1) {
     coverImg.srcset = srcsetEntries.join(', ');
     coverImg.sizes =
-      '(min-width: 860px) min(34vw, 62vh, 544px), min(78vw, 34svh, 320px)';
+      '(min-width: 860px) min(34vw, calc(100svh - 362px), 544px), min(78vw, 34svh, calc(100svh - 326px), 320px)';
   }
   coverImg.src = cover.url;
 
@@ -835,12 +835,11 @@ function buildCatalog(entries) {
       artist.textContent = album.artist;
       const separator = document.createElement('span');
       separator.className = 'title-sep';
-      separator.setAttribute('aria-hidden', 'true');
-      separator.textContent = ' – ';
+      separator.textContent = '–';
       const title = document.createElement('span');
       title.className = 'catalog-album-name';
       title.textContent = album.title;
-      captionLine.append(artist, separator, title);
+      captionLine.append(artist, document.createTextNode(' '), separator, document.createTextNode(' '), title);
       const year = document.createElement('span');
       year.className = 'catalog-year';
       year.textContent = album.releaseDate ? album.releaseDate.slice(0, 4) : '—';
@@ -1028,7 +1027,7 @@ async function loadCatalog() {
     const route = startExperience(entries);
     if (hadNoticeFocus) {
       if (route.kind === 'album') playButton.focus({ preventScroll: true });
-      else if (route.kind === 'catalog') focusCatalogLink(null);
+      else focusCatalogLink(null);
     }
   } catch (error) {
     if (token !== loadToken) return;
