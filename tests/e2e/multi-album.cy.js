@@ -103,6 +103,7 @@ const flags = {
   failAlbumB: false,
   failArtworkB: false,
   delayCatalog: false,
+  delayArtworkB: false,
 };
 
 function resetFlags() {
@@ -111,6 +112,7 @@ function resetFlags() {
   flags.failAlbumB = false;
   flags.failArtworkB = false;
   flags.delayCatalog = false;
+  flags.delayArtworkB = false;
 }
 
 function replyAudio(req) {
@@ -259,7 +261,20 @@ describe('multi-album catalog and switching', () => {
         req.reply({ statusCode: 404, contentType: 'text/plain', body: 'Not Found' });
         return;
       }
-      req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
+      const respond = () =>
+        req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
+      if (flags.delayArtworkB) {
+        // Held response (returned promise keeps Cypress waiting on the
+        // reply): lets the test observe the pending-artwork surface.
+        return new Promise((resolveDelay) =>
+          setTimeout(() => {
+            respond();
+            resolveDelay();
+          }, 2000),
+        );
+      }
+      respond();
+      return undefined;
     }).as('artworkB');
     cy.intercept('GET', '**/albums/synthetic-*/audio/*.m4a', replyAudio).as('syntheticMedia');
   });
@@ -652,6 +667,46 @@ describe('multi-album catalog and switching', () => {
     cy.get('[data-album-select] option').should('have.length', 2);
     expectReady();
     cy.get('[data-transport-art]').should('be.visible');
+  });
+
+  it('delayed artwork reveal: switching hides the previous cover (empty fallback, transport art hidden) until B artwork loads, then reveals it', () => {
+    cy.then(() => {
+      flags.delayArtworkB = true;
+    });
+    cy.visit('/ousgroup/');
+    expectReady();
+    cy.get('[data-cover]').should('be.visible');
+    cy.get('[data-transport-art]').should('be.visible');
+
+    // The B artwork response is held for ~2s by the intercept; the switch
+    // itself is synchronous, so B's chrome is already in place while the
+    // artwork is still pending. These assertions run well inside the delay
+    // window (Cypress retries would otherwise observe the loaded state).
+    selectAlbum('synthetic-b');
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    cy.get('[data-artist]').should('have.text', 'Artist B');
+    cy.get('[data-track-index="0"]').should('contain.text', 'B One');
+    cy.get('[data-cover]').should('be.hidden');
+    cy.get('[data-cover-fallback]').should('be.visible');
+    cy.get('[data-cover-fallback]').should(($fallback) => {
+      expect($fallback.text(), 'fallback surface is empty while loading (no stale cover, no alt yet)').to.eq('');
+    });
+    cy.get('[data-transport-art]').should('be.hidden');
+
+    // Once the held response completes, both images reveal with B's artwork.
+    cy.get('[data-cover]').should('be.visible');
+    cy.get('[data-cover]').should(($img) => {
+      expect($img.prop('currentSrc'), 'cover currentSrc is album B artwork').to.include(
+        '/albums/synthetic-b/artwork/cover.webp',
+      );
+    });
+    cy.get('[data-cover-fallback]').should('be.hidden');
+    cy.get('[data-transport-art]').should('be.visible');
+    cy.get('[data-transport-art]').should(($img) => {
+      expect($img.prop('currentSrc'), 'transport art is album B artwork').to.include(
+        '/albums/synthetic-b/artwork/cover.webp',
+      );
+    });
   });
 
   it('artwork failure after switching falls back without flashing the old cover; switching back restores the image', () => {

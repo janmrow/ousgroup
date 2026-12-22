@@ -20,6 +20,7 @@ import {
   expectedTags,
   parseTruePeakOutput,
   readTopLevelAtoms,
+  runAudioTool,
   validateAudioInfo,
   validateFileSize,
   validateGainDb,
@@ -457,4 +458,14 @@ test('sourceWarnings (exported from audio-policy) warns only for finite source p
   assert.match(warnings[0], /Source master for track 01 peaks at -0\.300 dBTP/);
   assert.match(warnings[1], /Source master for track 02 peaks at 1\.562 dBTP/);
   assert.ok(warnings.every((warning) => warning.includes('does not repair clipping')));
+});
+
+test('runAudioTool captures more than Node\'s 1 MiB default maxBuffer without ENOBUFS (bounded 64 MiB regression)', () => {
+  // ebur128 true-peak output on long tracks exceeds the 1 MiB execFileSync
+  // default; runAudioTool must use its bounded larger capture instead.
+  // FFmpeg-free: the child is this Node binary writing 2 MiB of 'x'.
+  const out = runAudioTool(process.execPath, ['-e', "process.stdout.write('x'.repeat(2 * 1024 * 1024))"]);
+  assert.equal(out.length, 2 * 1024 * 1024);
+  assert.equal(out[0], 'x');
+  assert.equal(out.at(-1), 'x');
 });

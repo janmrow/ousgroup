@@ -369,6 +369,18 @@ describe('album player Tech – 19:22', () => {
       }
       req.continue();
     }).as('media');
+    // Isolate this single-album regression suite from the production album
+    // count/order: routine imports may append albums to the real catalog,
+    // which would otherwise change boot behaviour (picker, first album).
+    // Pinning the catalog to Tech's 19:22 keeps every assertion below about
+    // the 19-22 player itself; multi-album switching is covered in
+    // multi-album.cy.js and the real catalog in the unit/verify tests.
+    cy.intercept('GET', '**/catalog.json', {
+      statusCode: 200,
+      contentType: 'application/json',
+      headers: { 'cache-control': 'no-store' },
+      body: { version: 1, albums: ['19-22'] },
+    }).as('catalog');
     cy.visit('/ousgroup/');
     // Dynamic boot: catalog.json + the album manifest load asynchronously.
     // Ready means track rows exist and transport is enabled — tests must

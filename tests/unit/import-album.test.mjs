@@ -22,7 +22,7 @@ import {
   ffmpegInvocations,
   withFakeTools,
 } from './fake-tools.mjs';
-import { snapshotTree, writeMinimalSite, writePublishedAlbumDir, writeSourceAlbum } from './test-helpers.mjs';
+import { buildValidReport, snapshotTree, writeMinimalSite, writePublishedAlbumDir, writeSourceAlbum } from './test-helpers.mjs';
 
 const tempDirs = [];
 after(() => {
@@ -318,18 +318,11 @@ function stagingDir(root, id, { title = 'Staged Album', reportAlbumId = id } = {
   const stagingRoot = join(root, 'staging');
   mkdirSync(stagingRoot, { recursive: true });
   const manifest = writePublishedAlbumDir(join(stagingRoot, 'album'), { id, title });
-  writeFileSync(
-    join(stagingRoot, 'report.json'),
-    `${JSON.stringify(
-      {
-        albumId: reportAlbumId,
-        audioStandardVersion: 1,
-        tracks: manifest.tracks.map((track) => ({ number: track.number })),
-      },
-      null,
-      2,
-    )}\n`,
-  );
+  // Full strict-valid report for the staged album (publishAlbum re-verifies
+  // the whole site, including report hashes/sizes, before committing).
+  const report = buildValidReport(manifest, join(stagingRoot, 'album'));
+  report.albumId = reportAlbumId;
+  writeFileSync(join(stagingRoot, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   writeFileSync(join(stagingRoot, 'catalog.json'), `${JSON.stringify({ version: 1, albums: ['existing-1', id] }, null, 2)}\n`);
   return stagingRoot;
 }

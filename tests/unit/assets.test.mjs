@@ -108,12 +108,25 @@ function webpDimensions(buffer, label) {
   assert.fail(`${label}: no VP8/VP8L/VP8X chunk`);
 }
 
-test('catalog.json is exactly {version:1, albums:["19-22"]} and the legacy layout is gone', () => {
-  assert.deepEqual(readJson('catalog.json'), { version: 1, albums: ['19-22'] });
+test('catalog.json is version 1 listing 19-22 among unique album ids matching site/albums dirs; legacy layout gone', () => {
+  // Membership/consistency only: routine album imports append to the catalog,
+  // so this test must not pin the catalog to exactly ["19-22"].
+  const catalog = readJson('catalog.json');
+  assert.equal(catalog.version, 1);
+  assert.ok(Array.isArray(catalog.albums) && catalog.albums.length > 0, 'albums is a non-empty array');
+  assert.ok(catalog.albums.includes('19-22'), '19-22 remains in the catalog');
+  assert.equal(new Set(catalog.albums).size, catalog.albums.length, 'catalog album ids are unique');
+  for (const id of catalog.albums) {
+    assert.match(id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `catalog id ${id} is a filesystem-safe slug`);
+  }
+  assert.deepEqual(
+    readdirSync(resolve(SITE_ROOT, 'albums')).sort(),
+    [...catalog.albums].sort(),
+    'site/albums directories match the catalog ids exactly',
+  );
   assert.equal(existsSync(resolve(SITE_ROOT, 'album.js')), false, 'site/album.js removed (no duplicate metadata)');
   assert.equal(existsSync(resolve(SITE_ROOT, 'audio')), false, 'site/audio removed; audio lives under albums/<id>/');
   assert.equal(existsSync(resolve(SITE_ROOT, 'artwork')), false, 'site/artwork removed; artwork lives under albums/<id>/');
-  assert.deepEqual(readdirSync(resolve(SITE_ROOT, 'albums')).sort(), ['19-22']);
 });
 
 test('19-22 album.json preserves identity, artwork and all ten tracks (titles/durations/credits/bonus)', () => {

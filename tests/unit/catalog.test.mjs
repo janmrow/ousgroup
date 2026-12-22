@@ -22,8 +22,15 @@ import {
   validatePublishedAlbumManifest,
   validateSourceManifest,
 } from '../../tools/catalog.mjs';
-import { verifyAlbumDirectory, verifySiteCatalog } from '../../tools/verify-catalog.mjs';
-import { makeMp4Bytes, makeWebpBytes, writeMinimalSite, writeSourceAlbum } from './test-helpers.mjs';
+import { validateAlbumReport, verifyAlbumDirectory, verifySiteCatalog } from '../../tools/verify-catalog.mjs';
+import {
+  buildValidReport,
+  makeMp4Bytes,
+  makeWebpBytes,
+  writeMinimalSite,
+  writePublishedAlbumDir,
+  writeSourceAlbum,
+} from './test-helpers.mjs';
 
 const SITE_ROOT = resolve(fileURLToPath(new URL('../../site', import.meta.url)));
 const published = JSON.parse(readFileSync(join(SITE_ROOT, 'albums', '19-22', 'album.json'), 'utf8'));
@@ -104,6 +111,10 @@ test('validatePublishedAlbumManifest enforces audioStandard, strict keys, sequen
     ['cover without alt', (m) => { delete m.artwork.cover.alt; }, /alt must be a non-empty string/],
     ['variant not smaller than main', (m) => { m.artwork.cover.variants[0].width = 960; }, /smaller than the main cover/],
     ['variant duplicating main src', (m) => { m.artwork.cover.variants[0].src = 'artwork/cover.webp'; }, /duplicates another artwork/],
+    ['cover longest side over 1200', (m) => { m.artwork.cover.width = 1201; }, /must not exceed 1200 px on its longest side \(got 1201 px\)/],
+    ['back longest side over 1920', (m) => { m.artwork.back = { src: 'artwork/back.webp', width: 1921, height: 1000 }; }, /must not exceed 1920 px on its longest side \(got 1921 px\)/],
+    ['variant width outside allowed set', (m) => { m.artwork.cover.variants[0].width = 129; m.artwork.cover.variants[0].src = 'artwork/cover-129.webp'; }, /width must be one of 128, 320, 640/],
+    ['variant src not canonical for its width', (m) => { m.artwork.cover.variants[0].src = 'artwork/cover-small.webp'; }, /src must be "artwork\/cover-128\.webp"/],
     ['bad credits shape', (m) => { m.credits = [{ role: 'X' }]; }, /name must be a non-empty string/],
     ['unknown artwork key', (m) => { m.artwork.thumbnail = {}; }, /thumbnail is not part of/],
   ];
@@ -112,6 +123,13 @@ test('validatePublishedAlbumManifest enforces audioStandard, strict keys, sequen
     mutate(manifest);
     assert.match(validatePublishedAlbumManifest(manifest).join('; '), pattern, label);
   }
+
+  // Boundary values at the caps and canonical variant widths are accepted.
+  const atCaps = clone(published);
+  atCaps.artwork.cover.width = 1200;
+  atCaps.artwork.cover.height = 1200;
+  atCaps.artwork.back = { src: 'artwork/back.webp', width: 1920, height: 1080 };
+  assert.deepEqual(validatePublishedAlbumManifest(atCaps), [], 'cover 1200 / back 1920 longest sides are allowed');
 });
 
 test('validateSourceManifest requires source paths (not published src/duration/audioStandard) and accepts optional back artwork/credits', () => {
@@ -252,9 +270,20 @@ test('verifySiteCatalog passes on the real repository tree and verifyAlbumDirect
 
   const siteResult = verifySiteCatalog(SITE_ROOT);
   assert.deepEqual(siteResult.errors, []);
-  assert.deepEqual(siteResult.albums, ['19-22']);
+  // Compare against the actual catalog order (routine imports append albums;
+  // never pin the production catalog to exactly ["19-22"] here).
+  const actualCatalog = JSON.parse(readFileSync(join(SITE_ROOT, 'catalog.json'), 'utf8'));
+  assert.deepEqual(siteResult.albums, actualCatalog.albums);
+  assert.ok(siteResult.albums.includes('19-22'), '19-22 remains published');
   assert.ok(siteResult.totalBytes > 0);
   assert.ok(siteResult.fileCount >= 6 + 1 + 10 + 4, 'root files + manifest + tracks + artwork are counted');
+
+  // The migrated 19-22 report must satisfy the strict report contract too.
+  const report19 = JSON.parse(readFileSync(join(SITE_ROOT, '..', 'reports', '19-22.json'), 'utf8'));
+  assert.deepEqual(
+    validateAlbumReport(report19, published, join(SITE_ROOT, 'albums', '19-22'), 'reports/19-22.json'),
+    [],
+  );
 });
 
 test('verifySiteCatalog on a synthetic site detects unexpected files, legacy assets, missing reports and dimension mismatches', () => {
@@ -296,4 +325,72 @@ test('verifySiteCatalog on a synthetic site detects unexpected files, legacy ass
   writeFileSync(join(albumDir, 'audio', '01.m4a'), makeMp4Bytes(2, { includeMp4a: false }));
   result = verifySiteCatalog(siteRoot, { reportsDir, checkReports: false });
   assert.match(result.errors.join('\n'), /no mp4a sample entry/);
+});
+
+test('validateAlbumReport enforces the full report contract (placeholder, wrong hashes/sizes/totals rejected)', () => {
+  const root = tempDir('strict-report');
+  const { siteRoot, reportsDir, albumDir, manifest } = writeMinimalSite(root);
+  assert.deepEqual(verifySiteCatalog(siteRoot, { reportsDir }).errors, [], 'valid full report passes');
+  const reportPath = join(reportsDir, 'existing-1.json');
+  const valid = JSON.parse(readFileSync(reportPath, 'utf8'));
+  assert.deepEqual(validateAlbumReport(clone(valid), manifest, albumDir, 'reports/existing-1.json'), []);
+
+  const mutations = [
+    ['placeholder report', () => ({ albumId: 'existing-1', audioStandardVersion: 1, tracks: [{}] }), /toolVersions must record/],
+    ['missing toolVersions', (r) => { delete r.toolVersions; }, /toolVersions must record/],
+    ['missing uniform gain', (r) => { delete r.encoding.uniformGainDb; }, /uniformGainDb/],
+    ['wrong output sha256', (r) => { r.tracks[0].output.sha256 = '0'.repeat(64); }, /output\.sha256 does not match the published audio file/],
+    ['non-hex output sha256', (r) => { r.tracks[0].output.sha256 = 'xyz'; }, /output\.sha256 must be a 64-char/],
+    ['wrong output sizeBytes', (r) => { r.tracks[0].output.sizeBytes += 1; }, /output\.sizeBytes \(\d+\) does not match published file/],
+    ['wrong totals outputBytes', (r) => { r.totals.outputBytes += 1; }, /totals\.outputBytes must equal/],
+    ['artwork mismatch', (r) => { r.artwork.cover.width = 65; }, /artwork must match album\.json artwork exactly/],
+    ['verification not passed', (r) => { r.verification.passed = false; }, /verification must record passed=true/],
+    ['track verificationPassed false', (r) => { r.tracks[0].verificationPassed = false; }, /verificationPassed must be true/],
+    ['source mono', (r) => { r.tracks[0].source.channels = 1; }, /source\.channels must be 2/],
+    ['source bad sha256', (r) => { r.tracks[0].source.sha256 = 'nope'; }, /source\.sha256 must be a 64-char/],
+  ];
+  for (const [label, mutate, pattern] of mutations) {
+    const report = clone(valid);
+    const mutated = mutate(report) ?? report;
+    const errors = validateAlbumReport(mutated, manifest, albumDir, 'reports/existing-1.json');
+    assert.match(errors.join('; '), pattern, label);
+  }
+
+  // The same wrong-sha report is rejected at whole-site level too.
+  const wrongSha = clone(valid);
+  wrongSha.tracks[0].output.sha256 = '0'.repeat(64);
+  writeFileSync(reportPath, `${JSON.stringify(wrongSha, null, 2)}\n`);
+  assert.match(
+    verifySiteCatalog(siteRoot, { reportsDir }).errors.join('\n'),
+    /output\.sha256 does not match the published audio file/,
+  );
+});
+
+test('verifySiteCatalog passes a temp site with two valid albums in catalog order', () => {
+  const root = tempDir('site-two-albums');
+  const { siteRoot, reportsDir } = writeMinimalSite(root, { albumId: 'album-one' });
+  const secondDir = join(siteRoot, 'albums', 'album-two');
+  const secondManifest = writePublishedAlbumDir(secondDir, { id: 'album-two', title: 'Second Album', trackCount: 2 });
+  writeFileSync(
+    join(reportsDir, 'album-two.json'),
+    `${JSON.stringify(buildValidReport(secondManifest, secondDir), null, 2)}\n`,
+  );
+  writeFileSync(join(siteRoot, 'catalog.json'), `${JSON.stringify({ version: 1, albums: ['album-one', 'album-two'] }, null, 2)}\n`);
+
+  const result = verifySiteCatalog(siteRoot, { reportsDir });
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.albums, ['album-one', 'album-two']);
+});
+
+test('verifySiteCatalog rejects a temp album whose cover WebP matches oversized metadata (longest side > 1200)', () => {
+  const root = tempDir('site-oversized-cover');
+  const { siteRoot, reportsDir, albumDir, manifest } = writeMinimalSite(root);
+  const oversized = clone(manifest);
+  oversized.artwork.cover.width = 1201;
+  oversized.artwork.cover.height = 1201;
+  writeFileSync(join(albumDir, 'album.json'), `${JSON.stringify(oversized, null, 2)}\n`);
+  writeFileSync(join(albumDir, 'artwork', 'cover.webp'), makeWebpBytes(1201, 1201));
+
+  const result = verifySiteCatalog(siteRoot, { reportsDir, checkReports: false });
+  assert.match(result.errors.join('\n'), /must not exceed 1200 px on its longest side \(got 1201 px\)/);
 });

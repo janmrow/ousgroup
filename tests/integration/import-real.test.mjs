@@ -1,9 +1,12 @@
 // Real-FFmpeg importer integration (npm run test:integration only; the
 // standard suite never requires FFmpeg). Generates small synthetic lossless
-// sources (~2 s stereo noise: WAV 44.1 kHz + FLAC 48 kHz, so the encoded AAC
-// stream bit_rate lands inside the 240-280 kb/s band) and PNG/JPEG artwork,
-// then runs the full importAlbum pipeline against a minimal temp site and
-// verifies the published result with the real verify-audio tooling.
+// sources (~4 s independent-channel stereo noise: a hot WAV 44.1 kHz master
+// above the true-peak ceiling plus a quiet FLAC 48 kHz master, so the real
+// import must search a bounded uniform gain reduction) and PNG/JPEG
+// artwork, then runs the full importAlbum pipeline against a minimal temp
+// site and verifies the published result with the real verify-audio
+// tooling. A second test proves a mono source is rejected with the site,
+// reports and source byte-identical and no staging left behind.
 // Skipped with an explicit reason when ffmpeg/ffprobe are unavailable.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -25,7 +28,7 @@ function toolAvailable(name) {
 const hasFfmpeg = toolAvailable('ffmpeg');
 const hasFfprobe = toolAvailable('ffprobe');
 
-test('real import: synthetic WAV/FLAC sources encode, verify and publish end to end', (t) => {
+test('real import: hot/quiet synthetic WAV/FLAC sources encode with bounded uniform gain, verify and publish end to end', (t) => {
   if (!hasFfmpeg || !hasFfprobe) {
     t.skip(
       `ffmpeg/ffprobe not available (ffmpeg=${hasFfmpeg}, ffprobe=${hasFfprobe}); install FFmpeg to run the real-encoding integration test — unit orchestration tests use the fake toolchain instead`,
@@ -41,20 +44,23 @@ test('real import: synthetic WAV/FLAC sources encode, verify and publish end to 
     const sourceBefore = snapshotTree(sourceDir);
 
     const run = (args) => execFileSync('ffmpeg', ['-y', ...args], { stdio: 'pipe' });
-    // ~2 s masters from two independent mono noise channels merged into
-    // stereo. (A single mono source upmixed with -ac 2 at ~2 s encodes at
-    // ~221 kb/s, below the 240 kb/s band; the independent-channel sources
-    // measured ~242/247 kb/s.) Low amplitudes + volume=-6dB keep peaks
-    // below the ceiling, so the uniform gain may legitimately be 0 dB.
+    // ~4 s masters from two independent mono noise channels merged into
+    // stereo (a single mono source upmixed with -ac 2 encodes below the
+    // 240 kb/s band at short durations). Track 01 is hot (amplitude 0.98,
+    // source true peak above -1 dBTP) so the importer must actually search
+    // a uniform gain reduction; track 02 is quiet (0.05 + volume=-6dB).
+    // Developer-measured on this recipe: uniform gain about -7.1 dB in
+    // about 7 attempts, encoded bitrates ~255/250 kb/s (asserted as ranges
+    // below because the noise is unseeded).
     run([
-      '-f', 'lavfi', '-i', 'anoisesrc=color=pink:sample_rate=44100:duration=2:amplitude=0.05',
-      '-f', 'lavfi', '-i', 'anoisesrc=color=white:sample_rate=44100:duration=2:amplitude=0.05',
-      '-filter_complex', '[0:a][1:a]amerge=inputs=2,volume=-6dB',
+      '-f', 'lavfi', '-i', 'anoisesrc=color=white:sample_rate=44100:duration=4:amplitude=0.98',
+      '-f', 'lavfi', '-i', 'anoisesrc=color=white:sample_rate=44100:duration=4:amplitude=0.98',
+      '-filter_complex', '[0:a][1:a]amerge=inputs=2',
       '-ac', '2', '-ar', '44100', '-c:a', 'pcm_s16le', join(sourceDir, '01.wav'),
     ]);
     run([
-      '-f', 'lavfi', '-i', 'anoisesrc=color=pink:sample_rate=48000:duration=2:amplitude=0.05',
-      '-f', 'lavfi', '-i', 'anoisesrc=color=brown:sample_rate=48000:duration=2:amplitude=0.05',
+      '-f', 'lavfi', '-i', 'anoisesrc=color=pink:sample_rate=48000:duration=4:amplitude=0.05',
+      '-f', 'lavfi', '-i', 'anoisesrc=color=white:sample_rate=48000:duration=4:amplitude=0.05',
       '-filter_complex', '[0:a][1:a]amerge=inputs=2,volume=-6dB',
       '-ac', '2', '-ar', '48000', '-c:a', 'flac', join(sourceDir, '02.flac'),
     ]);
@@ -65,15 +71,21 @@ test('real import: synthetic WAV/FLAC sources encode, verify and publish end to 
     const result = importAlbum({ sourceDir, siteRoot, reportsDir, log: () => {} });
     assert.equal(result.dryRun, false);
     assert.equal(result.albumId, 'new-album');
-    assert.ok(result.report.encoding.uniformGainDb <= 0, 'gain is a reduction or zero');
-    assert.equal(result.report.encoding.gainSearchAttempts >= 1, true);
+    assert.ok(
+      result.report.encoding.uniformGainDb < 0 && result.report.encoding.uniformGainDb >= -12,
+      `hot master forces a bounded gain reduction (got ${result.report.encoding.uniformGainDb} dB)`,
+    );
+    assert.ok(
+      result.report.encoding.gainSearchAttempts > 1 && result.report.encoding.gainSearchAttempts <= 121,
+      `gain search took multiple bounded attempts (got ${result.report.encoding.gainSearchAttempts})`,
+    );
 
     const albumDir = join(siteRoot, 'albums', 'new-album');
     const manifest = JSON.parse(readFileSync(join(albumDir, 'album.json'), 'utf8'));
     assert.equal(manifest.audioStandard, 1);
     assert.equal(manifest.tracks.length, 2);
     for (const track of manifest.tracks) {
-      assert.ok(Math.abs(track.duration - 2) < 0.05, `track ${track.number}: encoded duration ~2 s (got ${track.duration})`);
+      assert.ok(Math.abs(track.duration - 4) < 0.05, `track ${track.number}: encoded duration ~4 s (got ${track.duration})`);
       const file = join(albumDir, ...track.src.split('/'));
       assert.ok(existsSync(file), `${track.src} published`);
       assert.doesNotThrow(() => verifyFastStart(file), `${track.src}: fast-start MP4`);
@@ -104,6 +116,14 @@ test('real import: synthetic WAV/FLAC sources encode, verify and publish end to 
       [44100, 48000],
       'source sample rates are preserved per track (no resampling)',
     );
+    assert.ok(
+      report.tracks[0].source.truePeakDb > -1.0,
+      `hot track 01 source peaks above the ceiling (got ${report.tracks[0].source.truePeakDb} dBTP)`,
+    );
+    assert.ok(
+      report.warnings.some((warning) => /Source master for track 01/.test(warning)),
+      'report carries the hot-source clipping warning for track 01',
+    );
     for (const track of report.tracks) {
       assert.ok(
         track.output.bitrateBps >= 240000 && track.output.bitrateBps <= 280000,
@@ -120,6 +140,56 @@ test('real import: synthetic WAV/FLAC sources encode, verify and publish end to 
     assert.deepEqual(snapshotTree(sourceDir), sourceGenerated, 'source masters untouched by encoding/publication');
     assert.notDeepEqual(sourceGenerated, sourceBefore, 'sanity: fixtures were really generated');
     assert.equal(existsSync(join(root, '.staging')), false, 'staging cleaned up');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('real import rejects a mono WAV source with site/reports/source byte-identical and no staging', (t) => {
+  if (!hasFfmpeg || !hasFfprobe) {
+    t.skip(
+      `ffmpeg/ffprobe not available (ffmpeg=${hasFfmpeg}, ffprobe=${hasFfprobe}); install FFmpeg to run the real-encoding integration test — unit orchestration tests use the fake toolchain instead`,
+    );
+    return;
+  }
+
+  const root = mkdtempSync(join(tmpdir(), 'ousgroup-integration-mono-'));
+  try {
+    const { siteRoot, reportsDir } = writeMinimalSite(root);
+    const sourceDir = join(root, 'source');
+    writeSourceAlbum(sourceDir);
+    // Overwrite track 01 with a real mono WAV master; analysis must reject
+    // it (stereo only, no downmix) before anything is encoded or published.
+    execFileSync(
+      'ffmpeg',
+      [
+        '-y', '-f', 'lavfi', '-i', 'anoisesrc=color=white:sample_rate=44100:duration=2:amplitude=0.4',
+        '-ac', '1', '-ar', '44100', '-c:a', 'pcm_s16le', join(sourceDir, '01.wav'),
+      ],
+      { stdio: 'pipe' },
+    );
+
+    const before = {
+      site: snapshotTree(siteRoot),
+      reports: snapshotTree(reportsDir),
+      source: snapshotTree(sourceDir),
+    };
+    const catalogBefore = readFileSync(join(siteRoot, 'catalog.json'));
+
+    assert.throws(
+      () => importAlbum({ sourceDir, siteRoot, reportsDir, log: () => {} }),
+      /channels is 1.*stereo/i,
+    );
+
+    assert.deepEqual(snapshotTree(siteRoot), before.site, 'published site byte-identical after rejected import');
+    assert.deepEqual(snapshotTree(reportsDir), before.reports, 'reports byte-identical after rejected import');
+    assert.deepEqual(snapshotTree(sourceDir), before.source, 'source unchanged after rejected import');
+    assert.ok(
+      readFileSync(join(siteRoot, 'catalog.json')).equals(catalogBefore),
+      'catalog.json unchanged after rejected import',
+    );
+    assert.equal(existsSync(join(root, '.staging')), false, 'no staging left behind');
+    assert.equal(existsSync(join(siteRoot, 'albums', 'new-album')), false, 'nothing published');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
