@@ -226,17 +226,31 @@ test('album directory contains exactly album.json + audio + artwork (no legacy/m
   assert.deepEqual(readdirSync(ALBUM_DIR).sort(), ['album.json', 'artwork', 'audio']);
 });
 
-test('boot markup carries the dynamic-catalog contract: hidden album view, always-present transport, picker, loading notice', () => {
+test('boot markup carries the dynamic-catalog contract: hidden catalog/album views, hidden transport, shared notice, back link, no picker', () => {
   const html = readFileSync(resolve(SITE_ROOT, 'index.html'), 'utf8');
-  // Album view starts hidden (boot/failure) and is populated by app.js.
+  // Both views start hidden (boot/loading/failure) and are shown by app.js
+  // for the resolved route only; the catalog list is populated from the
+  // validated manifests, so no catalog links are hard-coded in markup.
   assert.match(html, /<main[^>]*data-album-view[^>]*\bhidden\b/, 'album view hidden during boot');
-  // Transport aside is always in DOM with the boot status; only the notice
-  // text is [data-status-text] ([data-status] is the player state).
-  assert.match(html, /<aside[^>]*data-player[^>]*data-status="loading"/, 'transport always present, starts loading');
+  assert.match(html, /data-catalog-view[^>]*\bhidden\b/, 'catalog view hidden during boot');
+  assert.ok(html.includes('data-catalog-list'), 'catalog list container present (links are generated)');
+  // Transport aside is always in DOM (single player implementation) but
+  // starts hidden: it is shown only in the album view, never on the
+  // catalog. The shared notice lives outside it so loading/error/retry
+  // stay usable on the catalog route.
+  const transportTag = html.match(/<aside[^>]*data-player[^>]*>/)?.[0] ?? '';
+  assert.ok(transportTag, 'transport aside present in DOM');
+  assert.match(transportTag, /data-status="loading"/, 'transport starts in loading status');
+  assert.match(transportTag, /\bhidden\b/, 'transport starts hidden (album views only)');
+  const transportAside = html.match(/<aside[^>]*data-player[\s\S]*?<\/aside>/)?.[0] ?? '';
+  assert.ok(transportAside, 'transport aside element present');
+  assert.doesNotMatch(transportAside, /data-notice/, 'shared [data-notice] lives outside the transport aside');
   assert.match(html, /data-status-text>Ładowanie albumów…</, 'initial loading text in notice');
-  assert.match(html, /data-album-picker[^>]*\bhidden\b/, 'picker starts hidden');
-  assert.match(html, /<label[^>]*for="album-select"[^>]*>Wybierz album<\/label>/, 'picker label');
-  assert.match(html, /<select[^>]*id="album-select"[^>]*data-album-select/, 'native album select');
+  // The native picker is replaced by the catalog: no picker markup at all.
+  // The album view carries a real relative back link to the catalog.
+  assert.doesNotMatch(html, /data-album-picker|data-album-select|id="album-select"/, 'picker markup removed');
+  assert.match(html, /data-back-link/, 'back link hook present');
+  assert.match(html, /href="\.\/"[^>]*>Wszystkie albumy<\/a>/, 'back link href="./" with text "Wszystkie albumy"');
   for (const attr of [
     'data-play-toggle',
     'data-prev',
@@ -246,6 +260,9 @@ test('boot markup carries the dynamic-catalog contract: hidden album view, alway
     'data-restart',
     'data-live',
     'data-volume-box',
+    'data-catalog-view',
+    'data-catalog-list',
+    'data-back-link',
     'data-mute',
     'data-volume',
     'data-now-title',
