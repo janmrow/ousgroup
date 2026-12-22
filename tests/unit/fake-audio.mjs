@@ -18,14 +18,13 @@ export class FakeAudio extends EventTarget {
     this.autoResolve = true;
     this.playRequests = [];
     this.playCalls = 0;
+    this.pauseCalls = 0;
     this.loadCalls = 0;
     this.srcHistory = [];
-    // Default = a browser with only MP3: existing MP3-primary tests stay valid.
-    this.canPlayTypeResults = {
-      'audio/ogg; codecs="opus"': '',
-      'audio/flac': '',
-      'audio/mpeg': 'probably',
-    };
+    // No canPlayType()/support() probing: the player has one canonical
+    // source per track and must never probe or select a format. If it
+    // regresses to probing, these tests fail instead of silently passing
+    // through a fake capability matrix.
   }
 
   get currentTime() {
@@ -35,21 +34,6 @@ export class FakeAudio extends EventTarget {
   set currentTime(value) {
     this._currentTime = value;
     this.seekWrites.push(value);
-  }
-
-  canPlayType(mime) {
-    return this.canPlayTypeResults[mime] ?? '';
-  }
-
-  // support('opus'|'flac'|'mp3', '' | 'maybe' | 'probably') — the format
-  // names player.js uses; no alias probing.
-  support(format, result) {
-    const mime = {
-      opus: 'audio/ogg; codecs="opus"',
-      flac: 'audio/flac',
-      mp3: 'audio/mpeg',
-    }[format];
-    if (mime) this.canPlayTypeResults[mime] = result;
   }
 
   get src() {
@@ -108,6 +92,7 @@ export class FakeAudio extends EventTarget {
   }
 
   pause() {
+    this.pauseCalls += 1;
     this.paused = true;
     this.emit('pause');
   }
@@ -144,9 +129,12 @@ export class FakeAudio extends EventTarget {
     this.emit('ended');
   }
 
-  failMedia(code = 4) {
+  // Chromium pauses itself on a media error; Firefox 151 can leave
+  // paused === false. keepPlaying models the latter so player tests can
+  // prove the player pauses the element itself on error/blocked.
+  failMedia(code = 4, { keepPlaying = false } = {}) {
     this.error = { code, message: 'media error' };
-    this.paused = true;
+    if (!keepPlaying) this.paused = true;
     this.emit('error');
   }
 

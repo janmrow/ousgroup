@@ -6,7 +6,7 @@ import { FakeAudio } from './fake-audio.mjs';
 
 function makeTracks(count = 3) {
   return Array.from({ length: count }, (_, index) => ({
-    src: `/ousgroup/audio/${String(index + 1).padStart(2, '0')}.mp3`,
+    src: `audio/${String(index + 1).padStart(2, '0')}.m4a`,
   }));
 }
 
@@ -78,7 +78,7 @@ test('play plays the selected track; pause and resume keep the position; playTra
   await settle();
   assert.equal(player.getState().selectedIndex, 0);
   assert.equal(player.getState().status, 'playing');
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
   assert.equal(audio.paused, false);
 
   audio.finishLoading(120);
@@ -94,7 +94,7 @@ test('play plays the selected track; pause and resume keep the position; playTra
   await settle();
   assert.equal(player.getState().status, 'playing');
   assert.equal(audio.currentTime, 25);
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
 
   player.playTrack(0);
   await settle();
@@ -114,7 +114,7 @@ test('activateTrack: another track plays from the beginning, the current one tog
   await settle();
   assert.equal(player.getState().selectedIndex, 2);
   assert.equal(player.getState().status, 'playing');
-  assert.equal(audio.src, '/ousgroup/audio/03.mp3');
+  assert.equal(audio.src, 'audio/03.m4a');
   assert.equal(audio.currentTime, 0);
 
   audio.advanceTime(20);
@@ -141,7 +141,7 @@ test('previous: at exactly 3 s it restarts the current track, below 3 s it selec
     await settle();
     assert.equal(player.getState().selectedIndex, 1);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+    assert.equal(audio.src, 'audio/02.m4a');
     assert.equal(audio.currentTime, 0);
   }
   {
@@ -154,7 +154,7 @@ test('previous: at exactly 3 s it restarts the current track, below 3 s it selec
     await settle();
     assert.equal(player.getState().selectedIndex, 0);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+    assert.equal(audio.src, 'audio/01.m4a');
     assert.equal(audio.currentTime, 0);
   }
   {
@@ -185,7 +185,7 @@ test('next/previous while paused load another track without play(); next on the 
   await settle();
   assert.equal(player.getState().selectedIndex, 1);
   assert.equal(player.getState().status, 'paused');
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
   assert.equal(audio.paused, true);
   assert.equal(audio.playCalls, playsBefore);
   assert.equal(player.getState().canNext, true);
@@ -194,7 +194,7 @@ test('next/previous while paused load another track without play(); next on the 
   await settle();
   assert.equal(player.getState().selectedIndex, 0);
   assert.equal(player.getState().status, 'paused');
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
   assert.equal(audio.paused, true);
   assert.equal(audio.playCalls, playsBefore);
 
@@ -209,7 +209,7 @@ test('next/previous while paused load another track without play(); next on the 
   await settle();
   assert.equal(player.getState().selectedIndex, 2);
   assert.equal(player.getState().status, 'paused');
-  assert.equal(audio.src, '/ousgroup/audio/03.mp3');
+  assert.equal(audio.src, 'audio/03.m4a');
   assert.equal(audio.playCalls, playsBefore);
 });
 
@@ -233,9 +233,9 @@ test('natural end advances exactly once to the next track', async () => {
 
   assert.equal(player.getState().selectedIndex, 1);
   assert.equal(player.getState().status, 'playing');
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
   assert.equal(
-    audio.playRequests.filter((request) => request.src === '/ousgroup/audio/02.mp3').length,
+    audio.playRequests.filter((request) => request.src === 'audio/02.m4a').length,
     1,
   );
 
@@ -257,7 +257,7 @@ test('end of album: ended without wrapping; play/toggle restart from track 01; a
     await settle();
     assert.equal(player.getState().selectedIndex, 0);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+    assert.equal(audio.src, 'audio/01.m4a');
     assert.equal(audio.currentTime, 0);
   }
   {
@@ -266,7 +266,7 @@ test('end of album: ended without wrapping; play/toggle restart from track 01; a
     await settle();
     assert.equal(player.getState().selectedIndex, 0);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+    assert.equal(audio.src, 'audio/01.m4a');
   }
   {
     const { audio, player } = await reachEndedLast(3);
@@ -274,7 +274,7 @@ test('end of album: ended without wrapping; play/toggle restart from track 01; a
     await settle();
     assert.equal(player.getState().selectedIndex, 0);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+    assert.equal(audio.src, 'audio/01.m4a');
   }
   {
     // Contract example: activateTrack(9) in the ended state plays track 10,
@@ -284,7 +284,7 @@ test('end of album: ended without wrapping; play/toggle restart from track 01; a
     await settle();
     assert.equal(player.getState().selectedIndex, 9);
     assert.equal(player.getState().status, 'playing');
-    assert.equal(audio.src, '/ousgroup/audio/10.mp3');
+    assert.equal(audio.src, 'audio/10.m4a');
     assert.equal(audio.currentTime, 0);
   }
 });
@@ -298,7 +298,7 @@ test('previous in ended at position >= 3 s returns to 0 and stays paused', async
 
   assert.equal(player.getState().selectedIndex, 2);
   assert.equal(player.getState().status, 'paused');
-  assert.equal(audio.src, '/ousgroup/audio/03.mp3');
+  assert.equal(audio.src, 'audio/03.m4a');
   assert.equal(audio.currentTime, 0);
   assert.equal(audio.paused, true);
   assert.equal(audio.playCalls, playsBefore);
@@ -326,7 +326,7 @@ test('late AbortError for A after B started: B keeps playing, B pause works, no 
   assert.equal(state.selectedIndex, 1);
   assert.equal(state.status, 'playing');
   assert.equal(state.error, null);
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
   assert.equal(audio.paused, false);
   assert.equal(changes.some((entry) => entry.status === 'error'), false);
 
@@ -344,7 +344,7 @@ test('rejection of the current attempt B yields an error with a message, and ret
   ignore(player.playTrack(1));
   const request = audio.lastUnsettledPlay();
   assert.ok(request, 'expected a pending play() attempt');
-  assert.equal(request.src, '/ousgroup/audio/02.mp3');
+  assert.equal(request.src, 'audio/02.m4a');
 
   request.reject(namedError('NotSupportedError'));
   await settle();
@@ -363,7 +363,7 @@ test('rejection of the current attempt B yields an error with a message, and ret
   assert.equal(retried.selectedIndex, 1);
   assert.equal(retried.status, 'playing');
   assert.equal(retried.error, null);
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
 });
 
 test('AbortError of the current attempt while the intent to play is still active is not ignored', async () => {
@@ -407,7 +407,7 @@ test('play/pause/play on the same source: a late AbortError from the first attem
   assert.equal(player.getState().selectedIndex, 0);
   assert.equal(player.getState().error, null);
   assert.ok(['loading', 'buffering'].includes(player.getState().status));
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
 
   second.resolve();
   await settle();
@@ -431,7 +431,7 @@ test('pause during loading cancels the attempt: a late AbortError leaves paused 
   assert.equal(state.selectedIndex, 1);
   assert.equal(state.status, 'paused');
   assert.equal(state.error, null);
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
   assert.equal(audio.paused, true);
 });
 
@@ -520,7 +520,7 @@ test('media error: error status with a message; retry and freely choosing anothe
   assert.equal(player.getState().status, 'playing');
   assert.equal(player.getState().error, null);
   assert.equal(player.getState().selectedIndex, 1);
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
 
   audio.failMedia(2);
   await settle();
@@ -531,7 +531,7 @@ test('media error: error status with a message; retry and freely choosing anothe
   assert.equal(player.getState().status, 'playing');
   assert.equal(player.getState().error, null);
   assert.equal(player.getState().selectedIndex, 0);
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
 });
 
 test('sync after returning from the background reconciles position, duration and external pause', async () => {
@@ -589,9 +589,9 @@ test('destroy detaches handlers: ended after destroy does not advance to the nex
 
   assert.equal(player.getState().selectedIndex, before.selectedIndex);
   assert.equal(player.getState().currentTime, before.currentTime);
-  assert.equal(audio.src, '/ousgroup/audio/01.mp3');
+  assert.equal(audio.src, 'audio/01.m4a');
   assert.equal(
-    audio.playRequests.filter((request) => request.src === '/ousgroup/audio/02.mp3').length,
+    audio.playRequests.filter((request) => request.src === 'audio/02.m4a').length,
     0,
   );
 });
@@ -669,7 +669,7 @@ test('seek intent/bounds: one bounded write per seek call, latest wins, no reloa
   await settle();
   assert.equal(player.getState().selectedIndex, 1, 'near-end resume advances exactly once');
   assert.equal(player.getState().status, 'playing');
-  assert.equal(audio.src, '/ousgroup/audio/02.mp3');
+  assert.equal(audio.src, 'audio/02.m4a');
 });
 
 test('seek near-boundary: targets <0.25s apart each write (End-like 119.8→120, 42.5→42.6), exact repeats are no-ops, Home writes 0, paused intent kept', async () => {
@@ -724,4 +724,150 @@ test('seek near-boundary: targets <0.25s apart each write (End-like 119.8→120,
   assert.equal(player.getState().error, null);
   assert.equal(audio.playCalls, playsBefore, 'near-boundary seeks must not call play()');
   assert.deepEqual(audio.srcHistory, historyBefore, 'near-boundary seeks must not reload the source');
+});
+
+test('media error event while playing (Firefox leaves paused=false): player pauses the element, surfaces a recoverable error on the same .m4a, retry recovers it', async () => {
+  for (const code of [1, 2, 3, 4, 99]) {
+    const label = `media error code=${code}`;
+    const { audio, player } = setup();
+
+    player.playTrack(1);
+    await settle();
+    audio.finishLoading(60);
+    audio.advanceTime(10);
+    assert.equal(player.getState().status, 'playing', label);
+    assert.equal(audio.paused, false, label);
+
+    const pausesBefore = audio.pauseCalls;
+    audio.failMedia(code, { keepPlaying: true });
+    await settle();
+
+    const failed = player.getState();
+    assert.equal(failed.selectedIndex, 1, label);
+    assert.equal(failed.status, 'error', label);
+    assert.equal(typeof failed.error, 'string', label);
+    assert.ok(failed.error.length > 0, label);
+    // The regression: Firefox does not pause itself here, so the player
+    // must pause the element when it enters the error state.
+    assert.equal(audio.paused, true, `${label}: element paused on error`);
+    assert.ok(audio.pauseCalls > pausesBefore, `${label}: pause() requested on error`);
+    assert.equal(audio.src, 'audio/02.m4a', label);
+    assert.deepEqual(audio.srcHistory, ['audio/02.m4a'], `${label}: no alternative-format load`);
+    assert.equal(audio.playCalls, 1, `${label}: no automatic replay`);
+
+    ignore(player.retry());
+    await settle();
+    assert.equal(player.getState().selectedIndex, 1, label);
+    assert.equal(player.getState().status, 'playing', `${label}: explicit retry recovers`);
+    assert.equal(player.getState().error, null, label);
+    assert.equal(audio.src, 'audio/02.m4a', `${label}: retry reloads the same canonical .m4a`);
+    assert.deepEqual(audio.srcHistory, ['audio/02.m4a', 'audio/02.m4a'], label);
+  }
+});
+
+test('sync()-observed media error while playing and not paused: element is paused, error surfaces on the same .m4a, retry recovers', async () => {
+  const { audio, player } = setup();
+
+  player.playTrack(0);
+  await settle();
+  audio.finishLoading(60);
+  audio.advanceTime(10);
+  assert.equal(player.getState().status, 'playing');
+  assert.equal(audio.paused, false);
+
+  // The error is observable before any 'error' event is delivered
+  // (pageshow/visibilitychange may run sync() first): this entry point
+  // must pause the element exactly like the event path.
+  audio.error = { code: 2, message: 'media error' };
+  const pausesBefore = audio.pauseCalls;
+  player.sync();
+  await settle();
+
+  const failed = player.getState();
+  assert.equal(failed.selectedIndex, 0);
+  assert.equal(failed.status, 'error');
+  assert.equal(typeof failed.error, 'string');
+  assert.ok(failed.error.length > 0);
+  assert.equal(audio.paused, true, 'element paused on sync()-observed error');
+  assert.ok(audio.pauseCalls > pausesBefore, 'pause() requested on sync()-observed error');
+  assert.deepEqual(audio.srcHistory, ['audio/01.m4a'], 'no alternative-format load');
+  assert.equal(audio.playCalls, 1, 'no automatic replay');
+
+  ignore(player.retry());
+  await settle();
+  assert.equal(player.getState().status, 'playing', 'temporary network failure stays recoverable via retry');
+  assert.equal(player.getState().error, null);
+  assert.equal(audio.src, 'audio/01.m4a', 'retry reloads the same canonical .m4a');
+});
+
+test('play() rejection of the current attempt while the element reports not paused: element is paused for both error and blocked, with no reload', async () => {
+  for (const { name, status } of [
+    { name: 'NotSupportedError', status: 'error' },
+    { name: 'AbortError', status: 'error' },
+    { name: 'NotAllowedError', status: 'blocked' },
+  ]) {
+    const label = `${name} -> ${status}`;
+    const { audio, player } = setup(3, { manual: true });
+
+    ignore(player.playTrack(0));
+    const request = audio.lastUnsettledPlay();
+    assert.ok(request, `${label}: expected a pending play() attempt`);
+    assert.equal(request.src, 'audio/01.m4a', label);
+
+    // The element reports not-paused at rejection time; entering
+    // error/blocked must still leave it paused.
+    audio.paused = false;
+    const pausesBefore = audio.pauseCalls;
+    request.reject(namedError(name));
+    await settle();
+
+    const failed = player.getState();
+    assert.equal(failed.selectedIndex, 0, label);
+    assert.equal(failed.status, status, label);
+    assert.equal(typeof failed.error, 'string', label);
+    assert.ok(failed.error.length > 0, label);
+    assert.equal(audio.paused, true, `${label}: element paused`);
+    assert.ok(audio.pauseCalls > pausesBefore, `${label}: pause() requested`);
+    assert.deepEqual(audio.srcHistory, ['audio/01.m4a'], `${label}: no alternative-format load`);
+    assert.equal(audio.playCalls, 1, `${label}: no automatic second attempt`);
+  }
+});
+
+test('media error messages (semantic): code 2 encourages retry, code 4 gives persistent-failure guidance without blaming codec support', async () => {
+  {
+    const { audio, player } = setup();
+    player.playTrack(0);
+    await settle();
+    audio.failMedia(2, { keepPlaying: true });
+    await settle();
+    assert.equal(player.getState().status, 'error');
+    assert.equal(audio.paused, true);
+    const message = player.getState().error;
+    assert.equal(typeof message, 'string');
+    // A temporary network failure must remain plainly recoverable:
+    // retrying the same canonical source is the guidance offered.
+    assert.match(message, /ponownie|jeszcze raz|sprób/i, 'code 2 (network): guidance offers a retry');
+  }
+  {
+    const { audio, player } = setup();
+    player.playTrack(0);
+    await settle();
+    audio.failMedia(4, { keepPlaying: true });
+    await settle();
+    assert.equal(player.getState().status, 'error');
+    assert.equal(audio.paused, true);
+    const message = player.getState().error;
+    assert.equal(typeof message, 'string');
+    // Code 4 does not identify its cause, so the message must not
+    // attribute it to missing codec/AAC support...
+    assert.doesNotMatch(message, /kodek|codec|\bAAC\b|mp4a/i, 'code 4: no automatic codec attribution');
+    // ...and must steer away from futile repeated retries when the
+    // problem persists, towards choosing another track.
+    assert.match(message, /inny/i, 'code 4: offers choosing another track');
+    assert.match(
+      message,
+      /utrzym|powt|nadal|wci|jeśli|jeżeli/i,
+      'code 4: persistent-issue guidance, not an unconditional retry loop',
+    );
+  }
 });

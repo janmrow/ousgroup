@@ -17,14 +17,18 @@ and be able to start listening without an account.
   `Tech`.
 - `19:22` is the album title, not a duration or elapsed-time display.
 - Supplied release materials contain ten WAV masters, `front.png`, `back.png` and
-  `Tracklista.txt`; the web release keeps MP3 320 kb/s CBR derivatives of the WAVs as
-  compatibility fallback and adds Opus 160 kb/s VBR (`.ogg`) and native FLAC
-  derivatives, plus sRGB WebP derivatives of the front artwork.
-- Listeners choose between `Wysoka` (Opus primary, default) and `Bezstratna` (FLAC
-  primary), each falling back to MP3 when the browser lacks the primary format or a
-  startup load/decode fails once. The preference persists in one namespaced
-  localStorage key and applies on the next source load without interrupting the
-  loaded recording; MP3 or Opus playback is never labelled bezstratna.
+  `Tracklista.txt`; the web release delivers each track once as AAC-LC 256 kb/s in an
+  MPEG-4 audio container (`audio/NN.m4a`, `audio/mp4`, `mp4a.40.2`) derived directly from
+  the original lossless WAV masters with a single uniform −3.7 dB gain reduction and
+  verified decoded True Peak ≤ −1.0 dBTP, plus sRGB WebP derivatives of the front
+  artwork. There are no MP3, Ogg Opus or FLAC delivery assets.
+- Listeners get one canonical high-quality audio source per track and make no decision
+  about quality or format. There is no quality selector, lossless playback mode, format
+  prioritization, codec fallback, pending quality change, quality preference persistence
+  or quality hint. The obsolete `ousgroup.quality` localStorage value is ignored.
+- AAC-LC was chosen for high-quality music playback, broad modern browser compatibility,
+  reasonable asset size and minimal implementation complexity. It is lossy and is never
+  advertised as lossless.
 - The tracklist is ordered 01–10: Parabola Lotu, 3Bit, Szpony, Tora! Tora!,
   Ale Szczerze..., Pozytywka, Mój Taniec, X-Razy, Środki Masowego Peklażu and
   Hypnotic-Tattoo (Bonus Track). Credits from the tracklist: Mix & Master by Michos
@@ -44,6 +48,10 @@ and be able to start listening without an account.
 - Publication terms and rights for the recordings and artwork are not documented in
   this repository; the MIT licence covers code only and grants no licence to music or
   artwork.
-- Physical-device listening and browser coverage (iOS Safari, Android Chrome, desktop,
-  Firefox, older Safari without Ogg Opus) and real network interruption still need
-  manual confirmation before treating the release as verified on hardware.
+- Physical-device listening and browser coverage (iOS/iPadOS 18+, Android 10+, macOS,
+  Windows 10/11, mainstream Linux, Chrome, Safari, Edge, Firefox) and real network
+  interruption still need manual confirmation before treating the release as verified on
+  hardware. AAC-LC playback may depend on available system codecs in some Linux browser
+  configurations; no legacy codec fallback is provided. Automated CI tests run in
+  Electron/Chromium only; the Cypress suite was also validated locally in Chrome 160 and
+  Firefox 151, while Safari, Edge, mobile and physical devices remain unverified.

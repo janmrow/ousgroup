@@ -3,7 +3,6 @@
   --bg: #072125;
   --bg-deep: #04161a;
   --surface: #0b282c;
-  --surface-raised: #0d3034;
   --transport-bg: #05191d;
   --text: #f7ead7;
   --muted: #c9b8a2;
@@ -162,106 +161,12 @@ button {
   border-bottom: 1px solid var(--line);
 }
 
-.tracks-heading-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem 0.75rem;
-}
-
 .section-heading {
   margin: 0;
   color: var(--text);
   font-size: 0.875rem;
   font-weight: 600;
   letter-spacing: 0.02em;
-}
-
-.quality-control {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-  min-inline-size: 0;
-  margin: 0 0 0 auto;
-  padding: 0;
-  border: 0;
-}
-
-.quality-label {
-  padding: 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
-.quality-toggle {
-  display: inline-flex;
-  align-items: stretch;
-  max-width: 100%;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface-raised);
-}
-
-.quality-option {
-  position: relative;
-  display: flex;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.quality-radio {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-  opacity: 0;
-}
-
-.quality-segment {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 0.75rem;
-  border-radius: 6px;
-  color: var(--text);
-  font-size: 0.875rem;
-  line-height: 1.2;
-  white-space: nowrap;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-
-.quality-option:hover .quality-radio:not(:checked) + .quality-segment {
-  background: var(--hover);
-}
-
-.quality-radio:checked + .quality-segment {
-  background: var(--accent);
-  color: var(--ink);
-  font-weight: 700;
-}
-
-.quality-radio:focus-visible + .quality-segment {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.quality-hint {
-  min-height: 1.35em;
-  margin: 0.35rem 0 0;
-  color: var(--muted);
-  font-size: 0.8125rem;
-  line-height: 1.35;
 }
 
 .tracklist {
@@ -750,44 +655,6 @@ input[type="range"]:focus-visible {
 
   .transport-title {
     font-size: 0.9375rem;
-  }
-}
-
-@media (max-width: 480px) {
-  .quality-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-}
-
-@media (max-width: 260px) {
-  .tracks-heading-row {
-    align-items: flex-start;
-  }
-
-  .quality-control {
-    width: 100%;
-    margin-left: 0;
-  }
-
-  .quality-toggle {
-    width: 100%;
-    flex-direction: column;
-  }
-
-  .quality-option {
-    width: 100%;
-  }
-
-  .quality-segment {
-    width: 100%;
   }
 }
 

@@ -1,8 +1,11 @@
-// Every album entry must reference existing, non-empty audio assets.
-// Metadata comes from site/album.js (no second manifest); this needs no
-// FFmpeg and no WAV masters.
+// Canonical delivery assets: exactly one AAC .m4a per album track, no
+// legacy MP3/Ogg/FLAC delivery files. Metadata comes from site/album.js
+// (no second manifest); container checks parse MP4 boxes directly, so no
+// FFmpeg is needed at test runtime. Full decode/codec validation happens
+// via the manual tools/verify-audio.mjs command (also reused by
+// tools/encode-audio.mjs), not here.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,26 +13,93 @@ import { fileURLToPath } from 'node:url';
 import { album } from '../../site/album.js';
 
 const SITE_ROOT = resolve(fileURLToPath(new URL('../../site', import.meta.url)));
+const AUDIO_DIR = resolve(SITE_ROOT, 'audio');
+const EXPECTED_FILES = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(2, '0')}.m4a`);
 
-const EXTENSIONS = { mp3: '.mp3', opus: '.ogg', flac: '.flac' };
+// Walk top-level MP4 boxes: [type, offset, size]. Handles the 64-bit
+// largesize form; a size of 0 means "to end of file" (only legal last).
+function topLevelBoxes(buffer) {
+  const boxes = [];
+  let offset = 0;
+  while (offset + 8 <= buffer.length) {
+    let size = buffer.readUInt32BE(offset);
+    const type = buffer.toString('ascii', offset + 4, offset + 8);
+    if (size === 1) {
+      size = Number(buffer.readBigUInt64BE(offset + 8));
+      assert.ok(Number.isSafeInteger(size) && size >= 16, `${type}: bad largesize`);
+    } else if (size === 0) {
+      size = buffer.length - offset;
+    }
+    assert.ok(size >= 8 && offset + size <= buffer.length, `${type} box at ${offset} overruns file`);
+    boxes.push({ type, offset, size });
+    offset += size;
+  }
+  assert.equal(offset, buffer.length, 'boxes must tile the file exactly');
+  return boxes;
+}
 
-test('all ten album tracks reference existing, non-empty MP3, Opus and FLAC assets', () => {
+test('all ten album tracks reference exactly one existing, non-empty canonical .m4a', () => {
   assert.equal(album.tracks.length, 10);
   const referenced = new Set();
-  for (const track of album.tracks) {
-    for (const format of ['mp3', 'opus', 'flac']) {
-      const rel = track.sources?.[format];
-      assert.equal(typeof rel, 'string', `track ${track.number}: missing ${format} source`);
-      assert.ok(rel.endsWith(EXTENSIONS[format]), `track ${track.number}: ${format} source must end with ${EXTENSIONS[format]}: ${rel}`);
-      referenced.add(rel);
-      const filePath = resolve(SITE_ROOT, rel);
-      assert.ok(existsSync(filePath), `track ${track.number}: ${format} asset missing: ${rel} (resolved ${filePath})`);
-      const stat = statSync(filePath);
-      assert.ok(stat.isFile(), `track ${track.number}: ${format} asset is not a file: ${rel}`);
-      assert.ok(stat.size > 0, `track ${track.number}: ${format} asset is empty: ${rel}`);
-    }
+  for (const [index, track] of album.tracks.entries()) {
+    const stem = String(index + 1).padStart(2, '0');
+    assert.equal(track.sources, undefined, `track ${stem}: no sources map`);
+    assert.equal(track.src, `audio/${stem}.m4a`, `track ${stem}: canonical src`);
+    referenced.add(track.src);
+
+    const filePath = resolve(SITE_ROOT, track.src);
+    assert.ok(existsSync(filePath), `track ${stem}: asset missing: ${track.src} (resolved ${filePath})`);
+    const stat = statSync(filePath);
+    assert.ok(stat.isFile(), `track ${stem}: asset is not a file: ${track.src}`);
+    assert.ok(stat.size > 0, `track ${stem}: asset is empty: ${track.src}`);
+
+    // AAC-LC at 256 kb/s ~= 32 kB/s. A narrow band around that catches
+    // truncated, wrong-bitrate and placeholder files without depending on
+    // exact encoder padding.
+    const bytesPerSecond = stat.size / track.duration;
+    assert.ok(
+      bytesPerSecond > 30_000 && bytesPerSecond < 36_000,
+      `track ${stem}: ${stat.size} bytes over ${track.duration}s is ${Math.round(bytesPerSecond)} B/s, not ~256 kb/s AAC`,
+    );
   }
-  assert.equal(referenced.size, 30, 'exactly 30 distinct referenced asset paths (10 tracks x 3 formats)');
+  assert.equal(referenced.size, 10, 'exactly 10 distinct canonical asset paths');
+});
+
+test('site/audio contains exactly the ten .m4a files and no legacy delivery assets', () => {
+  const files = readdirSync(AUDIO_DIR).sort();
+  assert.deepEqual(files, [...EXPECTED_FILES].sort(), 'site/audio must hold exactly 01.m4a..10.m4a');
+});
+
+test('every .m4a is a faststart MP4 container carrying an mp4a (AAC) sample entry', () => {
+  for (const file of EXPECTED_FILES) {
+    const buffer = readFileSync(resolve(AUDIO_DIR, file));
+    const boxes = topLevelBoxes(buffer);
+    const types = boxes.map((box) => box.type);
+    const label = file;
+
+    assert.equal(boxes[0]?.type, 'ftyp', `${label}: first box must be ftyp`);
+    assert.ok(boxes[0].size >= 16, `${label}: ftyp must carry at least one compatible brand`);
+
+    const ftyp = boxes[0];
+    const majorBrand = buffer.toString('ascii', ftyp.offset + 8, ftyp.offset + 12);
+    assert.ok(
+      ['M4A ', 'mp42', 'MP42', 'mp41', 'isom', 'iso2'].includes(majorBrand),
+      `${label}: unexpected major brand ${JSON.stringify(majorBrand)}`,
+    );
+
+    assert.ok(types.includes('moov'), `${label}: moov box missing`);
+    assert.ok(types.includes('mdat'), `${label}: mdat box missing`);
+    // Faststart: the moov metadata precedes the media data, so playback
+    // can begin (and seek) without downloading the whole file first.
+    assert.ok(
+      boxes.find((box) => box.type === 'moov').offset < boxes.find((box) => box.type === 'mdat').offset,
+      `${label}: moov must precede mdat (faststart)`,
+    );
+
+    const moov = boxes.find((box) => box.type === 'moov');
+    const moovBytes = buffer.subarray(moov.offset, moov.offset + moov.size);
+    assert.ok(moovBytes.includes(Buffer.from('mp4a', 'ascii')), `${label}: no mp4a sample entry in moov`);
+  }
 });
 
 test('album metadata derives once: release year 2026, 10 tracks, summed durations round to 37 min; 19:22 stays the title', () => {

@@ -21,35 +21,6 @@ const liveRegion = document.querySelector('[data-live]');
 const volumeBox = document.querySelector('[data-volume-box]');
 const volumeInput = document.querySelector('[data-volume]');
 const muteButton = document.querySelector('[data-mute]');
-const qualityControl = document.querySelector('[data-quality]');
-const qualityInputs = [...document.querySelectorAll('input[name="quality"]')];
-const qualityHintEl = document.querySelector('[data-quality-hint]');
-
-const QUALITY_STORAGE_KEY = 'ousgroup.quality';
-const qualityLabels = { wysoka: 'Wysoka', bezstratna: 'Bezstratna' };
-const formatLabels = { opus: 'Opus', flac: 'FLAC', mp3: 'MP3' };
-const qualityDescriptions = {
-  wysoka: 'Opus · ok. 1,2 MB/min',
-  bezstratna: 'FLAC · ok. 6 MB/min',
-};
-
-const normalizeQuality = (value) => (value === 'bezstratna' ? 'bezstratna' : 'wysoka');
-
-function readQualityPreference() {
-  try {
-    return normalizeQuality(window.localStorage.getItem(QUALITY_STORAGE_KEY));
-  } catch {
-    return 'wysoka';
-  }
-}
-
-function saveQualityPreference(value) {
-  try {
-    window.localStorage.setItem(QUALITY_STORAGE_KEY, value);
-  } catch {
-    // Storage is optional; playback still works without it.
-  }
-}
 
 const pad2 = (value) => String(value).padStart(2, '0');
 
@@ -114,31 +85,17 @@ creditsList.replaceChildren(
   }),
 );
 
-const initialQuality = readQualityPreference();
-for (const input of qualityInputs) input.checked = input.value === initialQuality;
-
 const player = createPlayer({
   audio,
   tracks: album.tracks,
-  quality: initialQuality,
   onChange: render,
-});
-
-qualityControl.addEventListener('change', (event) => {
-  const input = event.target.closest('input[name="quality"]');
-  if (!input || !input.checked) return;
-  const next = normalizeQuality(input.value);
-  saveQualityPreference(next);
-  player.setQuality(next);
 });
 
 let preview = null;
 let pointerGesture = null;
-const seekSource = (state) => `${state.selectedIndex}:${state.loadedQuality}:${state.actualFormat}`;
+const seekSource = (state) => String(state.selectedIndex);
 const sameSeekSource = (source, state) => source === seekSource(state);
 let lastLiveKey = '';
-let lastPendingAnnouncement = '';
-let lastLiveWasPending = false;
 let lastMediaTrack = -1;
 let lastMediaState = '';
 let mediaSessionReady = false;
@@ -224,32 +181,10 @@ function updateMediaSession(state, track) {
   }
 }
 
-function qualityStatus(state) {
-  const active = state.status !== 'idle' && state.status !== 'error' && state.status !== 'ended';
-  const pending = active && state.loadedQuality !== null && state.loadedQuality !== state.quality;
-  const fallback = active && state.actualFormat === 'mp3';
-  return { active, pending, fallback };
-}
-
-function announce(state, track, label) {
-  const quality = qualityStatus(state);
-  const actualFormat = formatLabels[state.actualFormat];
-  const pendingKey = quality.pending
-    ? `${state.quality}:${state.loadedQuality}:${state.actualFormat}`
-    : '';
-  if (pendingKey && pendingKey !== lastPendingAnnouncement) {
-    lastPendingAnnouncement = pendingKey;
-    lastLiveWasPending = true;
-    const current = actualFormat ? `Teraz: ${actualFormat}. ` : '';
-    liveRegion.textContent = `${current}Jakość ${qualityLabels[normalizeQuality(state.quality)]} od następnego utworu.`;
-    return;
-  }
-  const pendingCleared = lastLiveWasPending && !quality.pending;
-  if (!quality.pending) lastPendingAnnouncement = '';
+function announce(state, label) {
   const key = `${state.selectedIndex}:${state.status}:${state.status === 'error' ? state.error : ''}`;
-  if (key === lastLiveKey && !pendingCleared) return;
+  if (key === lastLiveKey) return;
   lastLiveKey = key;
-  lastLiveWasPending = false;
   let message = '';
   switch (state.status) {
     case 'idle':
@@ -299,19 +234,6 @@ function render(state) {
   nowTitleEl.textContent = label;
   stateTextEl.textContent = stateText[state.status](track.number);
   transport.dataset.status = state.status;
-
-  const quality = normalizeQuality(state.quality);
-  for (const input of qualityInputs) input.checked = input.value === quality;
-  const qualityState = qualityStatus(state);
-  let qualityHint = qualityDescriptions[quality];
-  if (qualityState.active) {
-    if (qualityState.pending) {
-      qualityHint = `Teraz: ${formatLabels[state.actualFormat]} · zmiana od następnego utworu`;
-    } else if (qualityState.fallback) {
-      qualityHint = 'Tryb zgodności · MP3';
-    }
-  }
-  if (qualityHintEl.textContent !== qualityHint) qualityHintEl.textContent = qualityHint;
 
   let playLabel = 'Odtwórz';
   let playIcon = 'play';
@@ -388,7 +310,7 @@ function render(state) {
     restartButton.hidden = true;
   }
 
-  announce(state, track, label);
+  announce(state, label);
   if ((focusWasInNotice && notice.hidden) || (nextWasFocused && nextButton.disabled)) {
     playButton.focus({ preventScroll: true });
   }
