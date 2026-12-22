@@ -66,7 +66,6 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   const handlePlayFailure = (token, failure) => {
     if (destroyed || token !== attempt || !wantsPlay) return;
-    reconcileNativePlayback();
     wantsPlay = false;
     if (failure?.name === 'NotAllowedError') {
       status = 'blocked';
@@ -217,7 +216,6 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   const handleMediaError = (mediaError) => {
     if (destroyed || switching || !mediaError) return;
-    reconcileNativePlayback();
     attempt += 1;
     wantsPlay = false;
     status = 'error';
