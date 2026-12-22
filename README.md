@@ -38,6 +38,8 @@ tools/
   catalog.mjs                  # metadata contract, path safety, size limits
   verify-catalog.mjs           # npm run verify:catalog (FFmpeg-free)
   verify-audio.mjs             # npm run verify:audio (FFmpeg/ffprobe)
+  version-assets.mjs           # npm run version:assets (release token stamp/check)
+  smoke-production.mjs         # post-deploy GitHub Pages smoke (Playwright Chromium)
   encode-audio.mjs             # AAC encode + bounded uniform gain search
   artwork.mjs                  # WebP derivatives (FFmpeg/libwebp)
   import-album.mjs             # npm run import:album
@@ -292,13 +294,21 @@ mainstream Linux and modern Chrome, Safari, Edge and Firefox. AAC-LC is natively
 supported across these targets, though playback may depend on available system
 codecs in some Linux browser configurations; there is deliberately no legacy
 codec fallback. The default `npm test` E2E run uses Electron 138 (headless
-Chromium). No standalone Chrome, Firefox, Safari or Edge binary was available in
-this environment, so those browsers, mobile and physical devices, real network
-interruption, audible playback and system-codec availability remain manual
-release checks (not inferred from Electron). Audio uses stable static URLs,
-native decoding and browser HTTP caching; there is no application media cache,
-offline mode, service worker or backend. GitHub Pages controls production cache
-headers; the local server sends `Cache-Control: no-cache` for development only.
+Chromium), plus targeted mobile Chromium and WebKit bootstrap checks through
+Playwright. Those checks cover initialization, assets, timeouts and error
+recovery only; standalone Chrome, Firefox, Safari or Edge, full mobile
+interaction, physical devices, real network interruption, audible playback and
+system-codec availability remain manual release checks. Audio uses stable static
+URLs, native decoding and browser HTTP caching; there is no application media
+cache, offline mode, service worker or backend. Application HTML references
+one content-derived release token (`?v=<token>`) for the stylesheet, module
+entry and transitive `player.js` import; regenerate it with
+`npm run version:assets` after changing `app.js`, `player.js` or `styles.css`.
+Metadata requests use a bounded ~15s overall catalog deadline, and an inline
+bootstrap fallback plus missing-DOM validation keep failures actionable instead
+of leaving the loading screen indefinitely. GitHub Pages controls production
+cache headers; the local server sends `Cache-Control: no-cache` for development
+only.
 
 ## Local development
 
@@ -309,7 +319,10 @@ or playback; only album media tools (`import:album`, `verify:audio`, optional
 serves only `site/` under `/ousgroup/`, supports HTTP Range (`206`/`Content-Range`,
 `416` for invalid ranges), rejects dot-prefixed/hidden segments and path traversal,
 and serves `.m4a` as `audio/mp4`, `.webp` as `image/webp` and `.json` as
-`application/json`.
+`application/json`. After editing `site/app.js`, `site/player.js` or
+`site/styles.css`, run `npm run version:assets` to stamp the shared release
+token into `index.html` and the `player.js` import (the unit suite fails if it
+drifts).
 
 ## Adding an album
 
@@ -387,20 +400,22 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,451,728 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
 ## Tests
 
 `npm test` starts `tools/serve.mjs` on an ephemeral port and runs the FFmpeg-free
-unit suite (`node --test tests/unit/*.test.mjs`) followed by Cypress E2E in
-Electron. `npm run test:unit`, `npm run test:e2e` (expects port 4173) and
-`npm run test:integration` also exist. The integration suite uses real FFmpeg on
-small synthetic lossless inputs and is separate so normal development/CI remains
-independent of FFmpeg.
+unit suite (`node --test tests/unit/*.test.mjs`), Cypress E2E in Electron and the
+Playwright mobile bootstrap suite (`tests/mobile/bootstrap.test.mjs`, Chromium
+and WebKit). `npm run test:unit`, `npm run test:mobile`, `npm run test:e2e`
+(expects port 4173) and `npm run test:integration` also exist. The integration
+suite uses real FFmpeg on small synthetic lossless inputs and is separate so
+normal development/CI remains independent of FFmpeg. Playwright browser binaries
+are installed in CI with `npx playwright install --with-deps chromium webkit`.
 
-- Unit tests (124 tests) cover metadata/schema/path/date/size validation,
+- Unit tests (126 tests) cover metadata/schema/path/date/size validation,
   catalog/filesystem consistency, an independent `nwp` release regression
   (membership, artist/title/year 2016, 33 tracks, `Mantua` bonus, front/back
   artwork, reused file-integrity checks plus in-memory removal/year-mutation and
@@ -408,11 +423,15 @@ independent of FFmpeg.
   resolution, player stale-event/race guarantees, lazy loading, volume
   preservation, catalog/album switch unit fixtures, migration byte
   identity/checksum evidence, boot markup for catalog/album views and the single
-  relocatable notice, server MIME/range/traversal and legacy-format isolation,
-  and importer orchestration/rollback via fake subprocesses (orchestration
-  evidence only — never claimed as proof of real AAC encoding).
-- Cypress E2E (55 tests in Electron/Chromium) plays real AAC audio: the full
-  existing single-album regression suite pinned to one-album `19-22` isolation
+  relocatable notice, asset release-token consistency, bootstrap markup,
+  server MIME/range/traversal and legacy-format isolation, and importer
+  orchestration/rollback via fake subprocesses (orchestration evidence only —
+  never claimed as proof of real AAC encoding).
+- Cypress E2E (67 tests in Electron/Chromium) plays real AAC audio and covers
+  bootstrap hardening (HTTP/module/init failures, stale-release HTML/DOM
+  mismatch, bounded request/body timeouts on a shared catalog deadline, invalid
+  manifest JSON and retry recovery), alongside the existing full single-album
+  regression suite pinned to one-album `19-22` isolation
   (progress, pause/resume, seeking/keyboard seek, rapid switching, stale events,
   missing/invalid audio recovery, legacy quality isolation, Range/206,
   accessibility, 320 px phone layout, Media Session/volume), the catalog and URL
@@ -433,6 +452,11 @@ independent of FFmpeg.
   natural aspect, album metadata clear above the transport at scroll top,
   reachable full artwork/first row/play control, no overflow) with portrait
   resize restore on both releases.
+- `tests/mobile/bootstrap.test.mjs` (Playwright, mobile Chromium and WebKit)
+  covers successful mobile initialization, module-load failure recovery,
+  hanging catalog response bodies and hanging stylesheets timing out with retry
+  recovery, sibling manifest cancellation on failure, and a returning user with
+  a warmed browser cache across two application releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
@@ -451,18 +475,20 @@ its low-bitrate warnings should be included in that listening review.
 
 ## Deployment
 
-`.github/workflows/pages.yml` runs `npm ci`, `npm run verify:catalog` and
-`npm test` on pull requests to `main` and pushes to `main` with `contents: read`.
-On a successful push to `main` it uploads the tested `site/` directory with
+`.github/workflows/pages.yml` runs `npm ci`, installs Playwright Chromium and
+WebKit browsers, then runs `npm run verify:catalog` and `npm test` on pull
+requests to `main` and pushes to `main` with `contents: read`. On a successful
+push to `main` it uploads the tested `site/` directory with
 `actions/upload-pages-artifact@v5`; a separate `deploy` job with `pages: write`
 and `id-token: write` deploys with `actions/deploy-pages@v5`. Failure screenshots
 are kept as a 7-day artifact only on failure.
 
-One-time setup: **Settings → Pages → Build and deployment → Source = GitHub
-Actions**. Until this multi-album milestone is merged and deployed, production
-still serves the previous generation assets, so the new paths are not
-production-validated yet. After deployment, verify
-<https://janmrow.github.io/ousgroup/> and minimal asset headers/ranges:
+Pre-deployment gates run on every PR/push. After the deploy job completes, the
+post-deployment `production-smoke` job runs `node tools/smoke-production.mjs`
+against the deployed GitHub Pages URL with mobile Chromium, checking that the
+catalog becomes available, loading resolves, critical resources return 200, the
+catalog/album metadata loads and no fatal initialization errors occur. A manual
+post-deploy check can use <https://janmrow.github.io/ousgroup/> and minimal asset headers/ranges:
 
 ```sh
 curl -sI https://janmrow.github.io/ousgroup/catalog.json

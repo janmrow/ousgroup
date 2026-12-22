@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js';
+import { createPlayer } from './player.js?v=5a26eda487ba';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -38,6 +38,130 @@ const liveRegion = document.querySelector('[data-live]');
 const volumeBox = document.querySelector('[data-volume-box]');
 const volumeInput = document.querySelector('[data-volume]');
 const muteButton = document.querySelector('[data-mute]');
+
+const BOOTSTRAP_ERROR_MESSAGE =
+  'Nie udało się wczytać albumów. Odśwież stronę i spróbuj ponownie.';
+const REQUEST_TIMEOUT_MS = 15000;
+
+const requiredElements = {
+  audio,
+  albumView,
+  catalogView,
+  catalogList,
+  backLink,
+  albumHeading,
+  skipLink,
+  themeColorMeta,
+  artistEl,
+  albumTitleEl,
+  albumMetaEl,
+  coverFigure,
+  coverImg,
+  coverFallback,
+  tracklist,
+  creditsDetails,
+  creditsList,
+  descriptionMeta,
+  playButton,
+  prevButton,
+  nextButton,
+  seekInput,
+  elapsedEl,
+  totalEl,
+  nowTitleEl,
+  stateTextEl,
+  transportArt,
+  transport,
+  notice,
+  noticePageSlot,
+  noticeTransportSlot,
+  statusText,
+  retryButton,
+  restartButton,
+  liveRegion,
+  volumeBox,
+  volumeInput,
+  muteButton,
+};
+const missingElements = Object.entries(requiredElements)
+  .filter(([, element]) => !element)
+  .map(([name]) => name);
+
+function reloadFreshPage() {
+  const url = new URL(window.location.href);
+  url.searchParams.set('_ousgroup_refresh', String(Date.now()));
+  window.location.replace(url.href);
+}
+
+function recoverStaleShell(error) {
+  console.error('OusGroup stale application shell:', error);
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('_ousgroup_refresh')) {
+    reloadFreshPage();
+    return;
+  }
+  const host =
+    document.querySelector('[data-notice-slot="page"]') ??
+    document.querySelector('.page') ??
+    document.body;
+  if (!host) return;
+  let legacyNotice = document.querySelector('[data-notice]');
+  if (!legacyNotice) {
+    legacyNotice = document.createElement('div');
+    legacyNotice.className = 'app-notice';
+    legacyNotice.dataset.notice = '';
+    host.prepend(legacyNotice);
+  } else if (legacyNotice.closest('[data-catalog-view], [data-album-view], [data-player]')) {
+    host.prepend(legacyNotice);
+  }
+  let legacyStatus = legacyNotice.querySelector('[data-status-text]');
+  if (!legacyStatus) {
+    legacyStatus = document.createElement('p');
+    legacyStatus.className = 'notice-text';
+    legacyStatus.dataset.statusText = '';
+    legacyNotice.prepend(legacyStatus);
+  }
+  let legacyRetry = legacyNotice.querySelector('[data-retry]');
+  if (!legacyRetry) {
+    legacyRetry = document.createElement('button');
+    legacyRetry.type = 'button';
+    legacyRetry.className = 'notice-button';
+    legacyRetry.dataset.retry = '';
+    legacyRetry.setAttribute('aria-label', 'Spróbuj ponownie');
+    legacyRetry.textContent = 'Spróbuj ponownie';
+    legacyNotice.append(legacyRetry);
+  }
+  let legacyLive = document.querySelector('[data-live]');
+  if (!legacyLive) {
+    legacyLive = document.createElement('p');
+    legacyLive.className = 'sr-only';
+    legacyLive.dataset.live = '';
+    legacyLive.setAttribute('role', 'status');
+    legacyLive.setAttribute('aria-live', 'polite');
+    legacyLive.setAttribute('aria-atomic', 'true');
+    host.append(legacyLive);
+  } else if (legacyLive.closest('[data-catalog-view], [data-album-view], [data-player]')) {
+    host.append(legacyLive);
+  }
+  for (const selector of ['[data-catalog-view]', '[data-album-view]', '[data-player]']) {
+    const view = document.querySelector(selector);
+    if (view) view.hidden = true;
+  }
+  legacyNotice.hidden = false;
+  legacyNotice.dataset.kind = 'error';
+  legacyNotice.style.color = 'var(--error)';
+  legacyStatus.textContent = BOOTSTRAP_ERROR_MESSAGE;
+  legacyLive.textContent = `${BOOTSTRAP_ERROR_MESSAGE} Spróbuj ponownie.`;
+  legacyRetry.hidden = false;
+  legacyRetry.disabled = false;
+  legacyRetry.addEventListener('click', reloadFreshPage);
+}
+
+if (missingElements.length > 0) {
+  const error = new Error(`Missing required DOM elements: ${missingElements.join(', ')}`);
+  if (globalThis.OusGroupBootstrap) globalThis.OusGroupBootstrap.fail(error);
+  else recoverStaleShell(error);
+}
 
 const pad2 = (value) => String(value).padStart(2, '0');
 const isNonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
@@ -107,10 +231,11 @@ const stateText = {
 };
 
 class CatalogLoadError extends Error {
-  constructor(scope, albumId = null) {
+  constructor(scope, albumId = null, cause) {
     super(scope === 'album' ? `album ${albumId}` : 'catalog');
     this.scope = scope;
     this.albumId = albumId;
+    this.cause = cause;
   }
 }
 
@@ -242,40 +367,68 @@ function prepareAlbum(id, manifest, manifestUrl) {
   };
 }
 
-async function fetchJson(url) {
-  let response;
-  try {
-    response = await fetch(url, { cache: 'no-store' });
-  } catch {
-    throw new Error('network');
+async function fetchJson(url, { signal, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  if (timeoutMs <= 0) throw new Error('timeout');
+  const controller = new AbortController();
+  let timedOut = false;
+  const abortFromCaller = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', abortFromCaller, { once: true });
   }
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   try {
-    return await response.json();
-  } catch {
-    throw new Error('invalid JSON');
+    let response;
+    try {
+      response = await fetch(url, { cache: 'no-store', signal: controller.signal });
+    } catch (error) {
+      if (timedOut) throw new Error('timeout');
+      if (signal?.aborted) throw error;
+      throw new Error('network');
+    }
+    if (!response.ok) {
+      const cancel = response.body?.cancel?.();
+      if (cancel) cancel.catch(() => {});
+      throw new Error(`HTTP ${response.status}`);
+    }
+    try {
+      return await response.json();
+    } catch (error) {
+      if (timedOut) throw new Error('timeout');
+      if (signal?.aborted) throw error;
+      throw new Error('invalid JSON');
+    }
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', abortFromCaller);
   }
 }
 
-async function loadAlbums() {
+async function loadAlbums(signal) {
+  const deadline = Date.now() + REQUEST_TIMEOUT_MS;
+  const fetchWithinDeadline = (url) =>
+    fetchJson(url, { signal, timeoutMs: deadline - Date.now() });
   let catalog;
   try {
-    catalog = await fetchJson(new URL('catalog.json', document.baseURI));
+    catalog = await fetchWithinDeadline(new URL('catalog.json', document.baseURI));
     validateCatalogData(catalog);
   } catch (error) {
     if (error instanceof CatalogLoadError) throw error;
-    throw new CatalogLoadError('catalog');
+    throw new CatalogLoadError('catalog', null, error);
   }
   return Promise.all(
     catalog.albums.map(async (id) => {
       const manifestUrl = new URL(`albums/${id}/album.json`, document.baseURI);
       try {
-        const manifest = await fetchJson(manifestUrl);
+        const manifest = await fetchWithinDeadline(manifestUrl);
         validateAlbumData(id, manifest);
         return prepareAlbum(id, manifest, manifestUrl);
       } catch (error) {
         if (error instanceof CatalogLoadError) throw error;
-        throw new CatalogLoadError('album', id);
+        throw new CatalogLoadError('album', id, error);
       }
     }),
   );
@@ -295,6 +448,7 @@ let lastMediaState = '';
 let mediaSessionReady = false;
 let pendingAlbumAnnouncement = null;
 let loadToken = 0;
+let activeLoadController = null;
 let lastTransportHeight = 0;
 let lastTransportClearance = 0;
 let transportHeightFrame = 0;
@@ -326,9 +480,11 @@ const scheduleTransportHeight = () => {
     observeTransportHeight();
   });
 };
-window.addEventListener('resize', scheduleTransportHeight);
-if ('ResizeObserver' in window) {
-  new ResizeObserver(scheduleTransportHeight).observe(transport);
+if (missingElements.length === 0) {
+  window.addEventListener('resize', scheduleTransportHeight);
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(scheduleTransportHeight).observe(transport);
+  }
 }
 
 function setTransportDisabled(disabled) {
@@ -422,7 +578,7 @@ function loadErrorMessage(error) {
 }
 
 function showLoadError(error) {
-  console.warn('OusGroup load failed:', error);
+  console.warn('OusGroup load failed:', error, error.cause ?? '');
   setView('error');
   placeNotice('page');
   albumView.hidden = true;
@@ -1060,10 +1216,14 @@ function handleRoute({ pop = false } = {}) {
 
 async function loadCatalog() {
   const token = ++loadToken;
+  activeLoadController?.abort();
+  const controller = new AbortController();
+  activeLoadController = controller;
   const hadNoticeFocus = notice.contains(document.activeElement);
   showLoading();
+  globalThis.OusGroupBootstrap?.ready();
   try {
-    const entries = await loadAlbums();
+    const entries = await loadAlbums(controller.signal);
     if (token !== loadToken) return;
     const route = startExperience(entries);
     if (hadNoticeFocus) {
@@ -1074,6 +1234,11 @@ async function loadCatalog() {
     if (token !== loadToken) return;
     showLoadError(error);
     if (hadNoticeFocus) retryButton.focus({ preventScroll: true });
+  } finally {
+    if (activeLoadController === controller) {
+      controller.abort();
+      activeLoadController = null;
+    }
   }
 }
 
@@ -1176,196 +1341,200 @@ function cancelSeekPreview() {
   if (player) render(player.getState());
 }
 
-seekInput.addEventListener('pointerdown', (event) => {
-  if (!player || seekInput.disabled) return;
-  if (event.isPrimary === false) return;
-  if (event.button !== undefined && event.button !== 0) return;
-  const state = player.getState();
-  if (!state.canSeek) return;
-  pointerGesture = {
-    pointerId: event.pointerId,
-    source: seekSource(state),
-    hadInput: false,
-    stale: false,
-  };
-});
-window.addEventListener('pointerup', endPointerGesture);
-window.addEventListener('pointercancel', cancelPointerGesture);
-window.addEventListener('blur', cancelSeekPreview);
-seekInput.addEventListener('blur', cancelSeekPreview);
-seekInput.addEventListener('input', onSeekInput);
-seekInput.addEventListener('change', onSeekChange);
-seekInput.addEventListener('keydown', (event) => {
-  if (!player || seekInput.disabled) return;
-  const state = player.getState();
-  if (!state.canSeek || !state.duration) return;
-  const base =
-    Number.isFinite(audio.currentTime) && audio.currentTime >= 0
-      ? audio.currentTime
-      : state.currentTime;
-  let target = null;
-  switch (event.key) {
-    case 'ArrowLeft':
-    case 'ArrowDown':
-      target = base - 1;
-      break;
-    case 'ArrowRight':
-    case 'ArrowUp':
-      target = base + 1;
-      break;
-    case 'PageDown':
-      target = base - 10;
-      break;
-    case 'PageUp':
-      target = base + 10;
-      break;
-    case 'Home':
-      target = 0;
-      break;
-    case 'End':
-      target = state.duration;
-      break;
-    default:
-      return;
-  }
-  event.preventDefault();
-  const hadPreview = Boolean(preview || pointerGesture);
-  if (hadPreview) discardPreview();
-  player.seek(target);
-  if (hadPreview) render(player.getState());
-});
-
-const isInteractiveTarget = (target) => {
-  if (!(target instanceof Element)) return false;
-  if (target.isContentEditable) return true;
-  return Boolean(
-    target.closest(
-      'a[href], area[href], button, input, select, textarea, summary, label, [contenteditable], ' +
-        '[role="button"], [role="link"], [role="slider"], [role="radio"], [role="checkbox"], ' +
-        '[role="switch"], [role="tab"], [role="menuitem"], [role="option"], [tabindex]:not([tabindex="-1"])',
-    ),
-  );
-};
-
-document.addEventListener('keydown', (event) => {
-  if (event.code !== 'Space' && event.key !== ' ') return;
-  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-  if (event.isComposing || event.defaultPrevented) return;
-  if (isInteractiveTarget(event.target)) return;
-  if (view !== 'album' || !currentAlbum || !player) return;
-  event.preventDefault();
-  if (event.repeat) return;
-  player.toggle();
-});
-
-function isPlainActivation(event) {
-  return !(
-    event.defaultPrevented ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  );
-}
-
-catalogList.addEventListener('click', (event) => {
-  if (!isPlainActivation(event) || event.button !== 0) return;
-  const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
-  if (!link || !catalogList.contains(link)) return;
-  const album = albums.find((entry) => entry.id === link.dataset.albumId);
-  if (!album) return;
-  event.preventDefault();
-  openAlbumFromCatalog(album);
-});
-
-catalogList.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
-  const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
-  if (!link || !catalogList.contains(link)) return;
-  const album = albums.find((entry) => entry.id === link.dataset.albumId);
-  if (!album) return;
-  event.preventDefault();
-  openAlbumFromCatalog(album);
-});
-
-backLink.addEventListener('click', (event) => {
-  if (!isPlainActivation(event) || event.button !== 0) return;
-  event.preventDefault();
-  returnToCatalog();
-});
-
-backLink.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
-  event.preventDefault();
-  returnToCatalog();
-});
-
-window.addEventListener('popstate', () => {
-  if (!albums.length) return;
-  handleRoute({ pop: true });
-});
-
-playButton.addEventListener('click', () => player?.toggle());
-prevButton.addEventListener('click', () => player?.previous());
-nextButton.addEventListener('click', () => player?.next());
-retryButton.addEventListener('click', () => {
-  if (view === 'album' && currentAlbum && player) player.retry();
-  else void loadCatalog();
-});
-restartButton.addEventListener('click', () => {
-  if (view === 'album' && currentAlbum) player?.playTrack(0);
-});
-
-skipLink.addEventListener('click', (event) => {
-  if (!isPlainActivation(event) || event.button !== 0) return;
-  if (view === 'album' && currentAlbum && player) playButton.focus({ preventScroll: false });
-});
-
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && view === 'album' && currentAlbum) player?.sync();
-});
-window.addEventListener('pageshow', () => {
-  if (view === 'album' && currentAlbum) player?.sync();
-});
-
-let volumeWritable = false;
-try {
-  const initialVolume = audio.volume;
-  const probe = initialVolume === 1 ? 0.5 : 1;
-  audio.volume = probe;
-  volumeWritable = audio.volume !== initialVolume;
-  audio.volume = initialVolume;
-} catch {
-  volumeWritable = false;
-}
-
-if (volumeWritable) {
-  volumeBox.hidden = false;
-  volumeInput.value = String(audio.volume);
-  const syncVolumeUi = () => {
-    muteButton.setAttribute('aria-label', audio.muted ? 'Włącz dźwięk' : 'Wycisz');
-    muteButton.setAttribute('aria-pressed', String(audio.muted));
-    muteButton.dataset.muted = String(audio.muted);
-  };
-  muteButton.addEventListener('click', () => {
-    audio.muted = !audio.muted;
-    if (!audio.muted && audio.volume === 0) {
-      audio.volume = 1;
-      volumeInput.value = '1';
+function initializeApplication() {
+  seekInput.addEventListener('pointerdown', (event) => {
+    if (!player || seekInput.disabled) return;
+    if (event.isPrimary === false) return;
+    if (event.button !== undefined && event.button !== 0) return;
+    const state = player.getState();
+    if (!state.canSeek) return;
+    pointerGesture = {
+      pointerId: event.pointerId,
+      source: seekSource(state),
+      hadInput: false,
+      stale: false,
+    };
+  });
+  window.addEventListener('pointerup', endPointerGesture);
+  window.addEventListener('pointercancel', cancelPointerGesture);
+  window.addEventListener('blur', cancelSeekPreview);
+  seekInput.addEventListener('blur', cancelSeekPreview);
+  seekInput.addEventListener('input', onSeekInput);
+  seekInput.addEventListener('change', onSeekChange);
+  seekInput.addEventListener('keydown', (event) => {
+    if (!player || seekInput.disabled) return;
+    const state = player.getState();
+    if (!state.canSeek || !state.duration) return;
+    const base =
+      Number.isFinite(audio.currentTime) && audio.currentTime >= 0
+        ? audio.currentTime
+        : state.currentTime;
+    let target = null;
+    switch (event.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        target = base - 1;
+        break;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        target = base + 1;
+        break;
+      case 'PageDown':
+        target = base - 10;
+        break;
+      case 'PageUp':
+        target = base + 10;
+        break;
+      case 'Home':
+        target = 0;
+        break;
+      case 'End':
+        target = state.duration;
+        break;
+      default:
+        return;
     }
-    syncVolumeUi();
+    event.preventDefault();
+    const hadPreview = Boolean(preview || pointerGesture);
+    if (hadPreview) discardPreview();
+    player.seek(target);
+    if (hadPreview) render(player.getState());
   });
-  volumeInput.addEventListener('input', () => {
-    const value = Number(volumeInput.value);
-    if (!Number.isFinite(value)) return;
-    audio.volume = Math.min(1, Math.max(0, value));
-    if (audio.muted && value > 0) audio.muted = false;
-    syncVolumeUi();
+
+  const isInteractiveTarget = (target) => {
+    if (!(target instanceof Element)) return false;
+    if (target.isContentEditable) return true;
+    return Boolean(
+      target.closest(
+        'a[href], area[href], button, input, select, textarea, summary, label, [contenteditable], ' +
+          '[role="button"], [role="link"], [role="slider"], [role="radio"], [role="checkbox"], ' +
+          '[role="switch"], [role="tab"], [role="menuitem"], [role="option"], [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+  };
+
+  document.addEventListener('keydown', (event) => {
+    if (event.code !== 'Space' && event.key !== ' ') return;
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    if (event.isComposing || event.defaultPrevented) return;
+    if (isInteractiveTarget(event.target)) return;
+    if (view !== 'album' || !currentAlbum || !player) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    player.toggle();
   });
-  audio.addEventListener('volumechange', syncVolumeUi);
-  syncVolumeUi();
+
+  function isPlainActivation(event) {
+    return !(
+      event.defaultPrevented ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    );
+  }
+
+  catalogList.addEventListener('click', (event) => {
+    if (!isPlainActivation(event) || event.button !== 0) return;
+    const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
+    if (!link || !catalogList.contains(link)) return;
+    const album = albums.find((entry) => entry.id === link.dataset.albumId);
+    if (!album) return;
+    event.preventDefault();
+    openAlbumFromCatalog(album);
+  });
+
+  catalogList.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
+    const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
+    if (!link || !catalogList.contains(link)) return;
+    const album = albums.find((entry) => entry.id === link.dataset.albumId);
+    if (!album) return;
+    event.preventDefault();
+    openAlbumFromCatalog(album);
+  });
+
+  backLink.addEventListener('click', (event) => {
+    if (!isPlainActivation(event) || event.button !== 0) return;
+    event.preventDefault();
+    returnToCatalog();
+  });
+
+  backLink.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
+    event.preventDefault();
+    returnToCatalog();
+  });
+
+  window.addEventListener('popstate', () => {
+    if (!albums.length) return;
+    handleRoute({ pop: true });
+  });
+
+  playButton.addEventListener('click', () => player?.toggle());
+  prevButton.addEventListener('click', () => player?.previous());
+  nextButton.addEventListener('click', () => player?.next());
+  retryButton.addEventListener('click', () => {
+    if (view === 'album' && currentAlbum && player) player.retry();
+    else void loadCatalog();
+  });
+  restartButton.addEventListener('click', () => {
+    if (view === 'album' && currentAlbum) player?.playTrack(0);
+  });
+
+  skipLink.addEventListener('click', (event) => {
+    if (!isPlainActivation(event) || event.button !== 0) return;
+    if (view === 'album' && currentAlbum && player) playButton.focus({ preventScroll: false });
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && view === 'album' && currentAlbum) player?.sync();
+  });
+  window.addEventListener('pageshow', () => {
+    if (view === 'album' && currentAlbum) player?.sync();
+  });
+
+  let volumeWritable = false;
+  try {
+    const initialVolume = audio.volume;
+    const probe = initialVolume === 1 ? 0.5 : 1;
+    audio.volume = probe;
+    volumeWritable = audio.volume !== initialVolume;
+    audio.volume = initialVolume;
+  } catch {
+    volumeWritable = false;
+  }
+
+  if (volumeWritable) {
+    volumeBox.hidden = false;
+    volumeInput.value = String(audio.volume);
+    const syncVolumeUi = () => {
+      muteButton.setAttribute('aria-label', audio.muted ? 'Włącz dźwięk' : 'Wycisz');
+      muteButton.setAttribute('aria-pressed', String(audio.muted));
+      muteButton.dataset.muted = String(audio.muted);
+    };
+    muteButton.addEventListener('click', () => {
+      audio.muted = !audio.muted;
+      if (!audio.muted && audio.volume === 0) {
+        audio.volume = 1;
+        volumeInput.value = '1';
+      }
+      syncVolumeUi();
+    });
+    volumeInput.addEventListener('input', () => {
+      const value = Number(volumeInput.value);
+      if (!Number.isFinite(value)) return;
+      audio.volume = Math.min(1, Math.max(0, value));
+      if (audio.muted && value > 0) audio.muted = false;
+      syncVolumeUi();
+    });
+    audio.addEventListener('volumechange', syncVolumeUi);
+    syncVolumeUi();
+  }
+
+  observeTransportHeight();
+
+  void loadCatalog();
 }
 
-observeTransportHeight();
-
-void loadCatalog();
+if (missingElements.length === 0) initializeApplication();

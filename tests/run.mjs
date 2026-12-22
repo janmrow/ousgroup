@@ -46,6 +46,11 @@ const unitFiles = readdirSync(unitDir)
   .filter((name) => name.endsWith('.test.mjs'))
   .sort()
   .map((name) => join(unitDir, name));
+const mobileDir = join(ROOT, 'tests', 'mobile');
+const mobileFiles = readdirSync(mobileDir)
+  .filter((name) => name.endsWith('.test.mjs'))
+  .sort()
+  .map((name) => join(mobileDir, name));
 
 let server = null;
 let exitCode = 0;
@@ -78,6 +83,15 @@ try {
   if (e2eCode !== 0) {
     exitCode = e2eCode;
     console.error(`Cypress failed with exit code ${e2eCode}`);
+  }
+
+  if (mobileFiles.length) {
+    console.log('\n[Playwright] mobile Chromium and WebKit bootstrap');
+    const mobileCode = await run(process.execPath, ['--test', ...mobileFiles]);
+    if (mobileCode !== 0) {
+      exitCode = mobileCode;
+      console.error(`Mobile browser tests failed with exit code ${mobileCode}`);
+    }
   }
 } catch (error) {
   console.error(error);

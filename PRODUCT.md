@@ -44,7 +44,12 @@ then identify its artist, title, artwork and tracklist.
   modules, one native audio element, relative URLs, no external fonts, no runtime
   dependencies and no backend; album/artwork URLs resolve relative to each album
   manifest. Adding a catalog entry makes a future release appear automatically
-  without an application change.
+  without an application change. The HTML references one content-derived
+  release token for the stylesheet, module entry and transitive `player.js`
+  import so normal deployments cannot pair cached assets from different
+  releases; metadata fetches share a bounded ~15s catalog deadline, and an
+  inline bootstrap fallback plus required-DOM validation show an actionable
+  reloadable error (never infinite loading) when assets or initialization fail.
 - With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog
   (`Albumy`) in catalog order: one native link (`?album=<id>`) per release
   covers an uncropped front-cover image with responsive `srcset`/`sizes` from
@@ -181,7 +186,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,451,728 bytes (171.5 MB decimal; 21.4% of
+  published site tree is 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
@@ -216,8 +221,10 @@ then identify its artist, title, artwork and tracklist.
   network interruption still need manual confirmation before treating a release
   as verified on hardware. AAC-LC playback may depend on available system codecs
   in some Linux browser configurations; no legacy codec fallback is provided.
-  Automated tests run in Electron/Chromium only. Chrome, Firefox, Safari, Edge,
-  mobile and physical devices remain unverified in this environment. Catalog,
+  Automated tests run in Electron/Chromium plus targeted mobile Chromium and
+  WebKit bootstrap checks. Standalone Chrome, Firefox, Safari, Edge, full mobile
+  interaction and physical devices remain unverified in this environment.
+  Catalog,
   URL navigation, reset, failure behavior, notice/transport visibility with
   real viewport bounds, short landscape covers and portrait resize restore are
   exercised with deterministic synthetic fixture albums and a real-catalog
