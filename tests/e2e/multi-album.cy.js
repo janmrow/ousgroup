@@ -106,13 +106,16 @@ const flags = {
   delayArtworkB: false,
 };
 
-// Deterministic gate for the delayed-artwork test: while held, B artwork
+// Deterministic gates for delayed-response tests: while held, matching
 // requests return a promise that only the test's release resolves. The
 // release drains every held request and lets later requests through
-// immediately, so the test never depends on a timer.
+// immediately, so tests never depend on a timer.
 let releaseDelayedArtworkB = null;
 let delayedArtworkBReleased = false;
 const pendingDelayedArtworkB = [];
+let releaseDelayedCatalog = null;
+let delayedCatalogReleased = false;
+const pendingDelayedCatalog = [];
 
 function resetFlags() {
   flags.albums = ['synthetic-a', 'synthetic-b'];
@@ -124,6 +127,9 @@ function resetFlags() {
   releaseDelayedArtworkB = null;
   delayedArtworkBReleased = false;
   pendingDelayedArtworkB.length = 0;
+  releaseDelayedCatalog = null;
+  delayedCatalogReleased = false;
+  pendingDelayedCatalog.length = 0;
 }
 
 function replyAudio(req) {
@@ -243,13 +249,22 @@ describe('multi-album catalog and switching', () => {
           headers: { 'cache-control': 'no-store' },
           body: { version: 1, albums: flags.albums },
         });
-      if (flags.delayCatalog) {
-        return new Promise((resolveDelay) =>
-          setTimeout(() => {
+      if (flags.delayCatalog && !delayedCatalogReleased) {
+        // Held response (returned promise keeps Cypress waiting on the
+        // reply until the test releases the gate): deterministic loading
+        // state with no timer.
+        return new Promise((resolveHeld) => {
+          pendingDelayedCatalog.push(() => {
             respond();
-            resolveDelay();
-          }, 3000),
-        );
+            resolveHeld();
+          });
+          releaseDelayedCatalog = () => {
+            delayedCatalogReleased = true;
+            const releases = pendingDelayedCatalog.splice(0, pendingDelayedCatalog.length);
+            releaseDelayedCatalog = null;
+            for (const release of releases) release();
+          };
+        });
       }
       respond();
       return undefined;
@@ -353,8 +368,9 @@ describe('multi-album catalog and switching', () => {
       flags.delayCatalog = true;
     });
     cy.visit('/ousgroup/');
-    // Single snapshot inside the delay window (assertions that retry would
-    // only observe the recovered state).
+    // The catalog response is held by the promise gate until released
+    // below, so the loading surface is stable for exactly as long as the
+    // gate is held (no timer window to race).
     cy.get('[data-status-text]').then(($text) => {
       expect($text.text().trim(), 'boot loading text').to.eq('Ładowanie albumów…');
     });
@@ -362,6 +378,10 @@ describe('multi-album catalog and switching', () => {
     cy.get('[data-transport-art]').should('be.hidden');
     cy.get('[data-play-toggle]').should('be.disabled');
 
+    cy.wrap(null).should(() => {
+      expect(releaseDelayedCatalog, 'delayed catalog gate installed').to.be.a('function');
+    });
+    cy.then(() => releaseDelayedCatalog());
     cy.get('[data-album-picker]').should('be.visible');
     cy.get('[data-artist]').should('have.text', 'Artist A');
     expectReady();

@@ -499,3 +499,49 @@ test('verifySiteCatalog reports errors without throwing for traversal track src 
     assert.match(result.errors.join('\n'), /tracks/);
   }
 });
+
+test('verifySiteCatalog/verifyAlbumDirectory return collected errors (no throw) for malformed, missing, or symlinked album.json', () => {
+  const cases = [
+    [
+      'malformed JSON',
+      ({ albumDir }) => {
+        writeFileSync(join(albumDir, 'album.json'), '{ not json\n');
+      },
+      /album\.json: album\.json is not valid JSON/,
+    ],
+    [
+      'missing manifest',
+      ({ albumDir }) => {
+        rmSync(join(albumDir, 'album.json'));
+      },
+      /album\.json: album\.json not found/,
+    ],
+    [
+      'symlinked manifest',
+      ({ root, albumDir, manifest }) => {
+        const external = join(root, 'external-album.json');
+        writeFileSync(external, `${JSON.stringify(manifest, null, 2)}\n`);
+        rmSync(join(albumDir, 'album.json'));
+        symlinkSync(external, join(albumDir, 'album.json'));
+      },
+      /album\.json: album\.json must not be a symbolic link/,
+    ],
+  ];
+
+  for (const [label, mutate, pattern] of cases) {
+    const root = tempDir('site-bad-manifest');
+    const { siteRoot, reportsDir, albumDir, manifest } = writeMinimalSite(root);
+    mutate({ root, albumDir, manifest });
+
+    const dirResult = verifyAlbumDirectory(albumDir, 'existing-1');
+    assert.equal(dirResult.manifestValid, false, `${label}: manifestValid is false`);
+    assert.match(dirResult.errors.join('\n'), pattern, label);
+
+    let result;
+    assert.doesNotThrow(() => {
+      result = verifySiteCatalog(siteRoot, { reportsDir });
+    }, label);
+    assert.ok(result.errors.length > 0, `${label}: site verification reports errors`);
+    assert.match(result.errors.join('\n'), pattern, label);
+  }
+});

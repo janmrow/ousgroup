@@ -390,6 +390,88 @@ test('publishAlbum rolls back a --replace when final catalog verification fails 
   assert.deepEqual(snapshotTree(reportsDir), before.reports, 'old report restored');
 });
 
+test('publishAlbum --replace: backup cleanup failure after verified commit does not roll back the new release', () => {
+  const root = tempRoot('publish-cleanup-fail');
+  const { siteRoot, reportsDir } = writeMinimalSite(root);
+  const stagingRoot = stagingDir(root, 'existing-1', { title: 'Replacement Title' });
+  const catalogBefore = readFileSync(join(siteRoot, 'catalog.json'));
+
+  const failingRemove = (path) => {
+    if (String(path).endsWith('previous-report')) {
+      throw new Error('injected previous-report cleanup failure');
+    }
+    return rmSync(path, { recursive: true, force: true });
+  };
+
+  let verification;
+  assert.doesNotThrow(() => {
+    verification = publishAlbum({
+      siteRoot,
+      reportsDir,
+      stagingRoot,
+      albumId: 'existing-1',
+      replace: true,
+      removeSync: failingRemove,
+    });
+  });
+  assert.deepEqual(verification.errors, []);
+  assert.equal(
+    readJson(join(siteRoot, 'albums', 'existing-1', 'album.json')).title,
+    'Replacement Title',
+    'the new release stays published; the old release is not restored',
+  );
+  assert.equal(readJson(join(reportsDir, 'existing-1.json')).albumId, 'existing-1');
+  assert.deepEqual(verifySiteCatalog(siteRoot, { reportsDir }).errors, []);
+  assert.ok(readFileSync(join(siteRoot, 'catalog.json')).equals(catalogBefore), 'catalog unchanged by replace');
+  // Album-backup cleanup ran before the failing report cleanup; the leftover
+  // report backup is the caller's staging cleanup responsibility.
+  assert.equal(existsSync(join(stagingRoot, 'previous-album')), false);
+  assert.ok(existsSync(join(stagingRoot, 'previous-report')), 'leftover backup preserved in staging');
+});
+
+test('publishAlbum --replace rollback failure: throws rollbackFailed, preserves staging backups, leaves no new album in site', () => {
+  const root = tempRoot('publish-rollback-fail');
+  const { siteRoot, reportsDir } = writeMinimalSite(root);
+  const stagingRoot = stagingDir(root, 'existing-1', { title: 'Replacement Title' });
+  const reportDest = join(reportsDir, 'existing-1.json');
+  const reportsBefore = snapshotTree(reportsDir);
+
+  const failingRename = (src, dest) => {
+    if (String(src).endsWith('report.json') && String(dest) === reportDest) {
+      throw new Error('injected report rename failure');
+    }
+    if (String(src).endsWith('previous-album')) {
+      throw new Error('injected album restore failure');
+    }
+    return renameSync(src, dest);
+  };
+
+  let caught = null;
+  try {
+    publishAlbum({ siteRoot, reportsDir, stagingRoot, albumId: 'existing-1', replace: true, rename: failingRename });
+  } catch (error) {
+    caught = error;
+  }
+  assert.ok(caught, 'publishAlbum must throw when rollback cannot restore the old album');
+  assert.match(caught.message, /rollback failed/);
+  assert.match(caught.message, /injected report rename failure/);
+  assert.ok(caught.message.includes(stagingRoot), 'message includes the preserved staging path');
+  assert.equal(caught.rollbackFailed, true);
+  assert.equal(caught.stagingRoot, stagingRoot);
+  assert.ok(existsSync(join(stagingRoot, 'previous-album', 'album.json')), 'old album backup remains in staging');
+  assert.equal(
+    readJson(join(stagingRoot, 'previous-album', 'album.json')).title,
+    'Existing Album',
+    'preserved backup holds the old album content',
+  );
+  assert.equal(
+    existsSync(join(siteRoot, 'albums', 'existing-1')),
+    false,
+    'new album was removed by rollback and the old album could not be restored into place',
+  );
+  assert.deepEqual(snapshotTree(reportsDir), reportsBefore, 'old report was restored before the album restore failed');
+});
+
 test('--replace import replaces the published album in place and keeps catalog.json byte-identical', () => {
   const s = scenario('import-replace-ok', {
     sourceOverrides: {
@@ -452,4 +534,63 @@ test('--replace import rolls back to the old album/report when publishing fails 
     'Existing Album',
     'the previously published album is back in place',
   );
+});
+
+test('--replace import rollback failure preserves staging for recovery and leaves the source untouched', () => {
+  const s = scenario('import-replace-rollback-fail', {
+    sourceOverrides: {
+      id: 'existing-1',
+      title: 'Existing Album Reloaded',
+      back: null,
+      tracks: [{ number: 1, title: 'Only Track', source: '01.wav' }],
+    },
+  });
+  const sourceBefore = snapshotTree(s.sourceDir);
+  const reportDest = join(s.reportsDir, 'existing-1.json');
+  const failingRename = (src, dest) => {
+    if (String(src).endsWith('report.json') && String(dest) === reportDest) {
+      throw new Error('injected report rename failure');
+    }
+    if (String(src).endsWith('previous-album')) {
+      throw new Error('injected album restore failure');
+    }
+    return renameSync(src, dest);
+  };
+
+  let caught = null;
+  withFakeTools(s.tools, () => {
+    try {
+      importAlbum({
+        sourceDir: s.sourceDir,
+        siteRoot: s.siteRoot,
+        reportsDir: s.reportsDir,
+        replace: true,
+        rename: failingRename,
+        log: () => {},
+      });
+    } catch (error) {
+      caught = error;
+    }
+  });
+
+  assert.ok(caught, 'importAlbum must throw when publish rollback fails');
+  assert.equal(caught.rollbackFailed, true);
+  assert.ok(caught.stagingRoot, 'error carries the preserved stagingRoot');
+  assert.match(caught.message, /rollback failed/);
+  assert.ok(caught.message.includes(caught.stagingRoot), 'message includes the staging path');
+  assert.ok(caught.message.includes('.staging'), 'message names the .staging directory');
+  assert.ok(existsSync(caught.stagingRoot), 'stagingRoot still exists after the throw (finally preserved it)');
+  assert.equal(
+    readJson(join(caught.stagingRoot, 'previous-album', 'album.json')).title,
+    'Existing Album',
+    'preserved previous-album backup holds the old album for manual recovery',
+  );
+  assert.equal(
+    existsSync(join(s.siteRoot, 'albums', 'existing-1')),
+    false,
+    'new album is not left published when rollback fails',
+  );
+  assert.deepEqual(snapshotTree(s.sourceDir), sourceBefore, 'source untouched by the failed rollback import');
+  // Deliberately no manual staging cleanup here: the temp root removal in
+  // after() disposes of the preserved staging tree.
 });
