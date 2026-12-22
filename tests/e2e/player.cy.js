@@ -60,9 +60,9 @@ function expectPausedAudio(srcPart) {
 // .m4a of the selected track — never an alternative format. A browser may
 // issue several Range/cache requests for one load, so urls (not counts)
 // are asserted.
-function expectOnlyAudioRequests(urlPattern) {
+function expectOnlyAudioRequests(urlPattern, { allowCached = false } = {}) {
   cy.get('@media.all').should((interceptions) => {
-    expect(interceptions.length, 'audio requests made').to.be.gte(1);
+    if (!allowCached) expect(interceptions.length, 'audio requests made').to.be.gte(1);
     for (const interception of interceptions) {
       expect(interception.request.url, 'audio request url').to.match(urlPattern);
     }
@@ -347,11 +347,20 @@ describe('album player Tech – 19:22', () => {
       // file error (no fallback exists), and an undecodable 200 body is
       // the invalid-audio error path.
       if (failSecondTrack && /\/02\.m4a(\?|$)/.test(req.url)) {
-        req.reply({ statusCode: 404, body: 'Not Found' });
+        req.reply({
+          statusCode: 404,
+          headers: { 'cache-control': 'no-store' },
+          body: 'Not Found',
+        });
         return;
       }
       if (garbageSecondTrack && /\/02\.m4a(\?|$)/.test(req.url)) {
-        req.reply({ statusCode: 200, contentType: 'text/plain', body: 'not audio at all' });
+        req.reply({
+          statusCode: 200,
+          contentType: 'text/plain',
+          headers: { 'cache-control': 'no-store' },
+          body: 'not audio at all',
+        });
         return;
       }
       req.continue();
@@ -444,7 +453,20 @@ describe('album player Tech – 19:22', () => {
 
     // Exact canonical source; actual time progression is asserted below.
     expectPlayingAudio(/\/audio\/01\.m4a$/);
-    cy.get('@media.all').should('have.length.greaterThan', 0);
+    cy.get('@media.all').should((interceptions) => {
+      expect(interceptions.length, 'audio requests made').to.be.greaterThan(0);
+      for (const interception of interceptions) {
+        expect(interception.request.url, 'audio request url').to.match(/\/audio\/01\.m4a$/);
+      }
+      // Real browser range request against the local server: 206 with
+      // audio/mp4 is what GitHub Pages must also provide in production.
+      const ranged = interceptions.find((interception) =>
+        /^bytes=\d+-/.test(interception.request.headers.range ?? ''),
+      );
+      expect(ranged, 'range request').to.exist;
+      expect(ranged.response?.statusCode, '206 Partial Content').to.eq(206);
+      expect(ranged.response?.headers['content-type'], 'audio/mp4').to.include('audio/mp4');
+    });
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
 
     let atPause = 0;
@@ -1248,7 +1270,10 @@ describe('album player Tech – 19:22', () => {
     });
     cy.get('[data-play-toggle]').click();
     expectPlayingAudio(/\/audio\/01\.m4a$/);
-    expectOnlyAudioRequests(/\/audio\/01\.m4a(\?|$)/);
+    // Firefox may serve this repeatedly loaded URL from its HTTP cache
+    // without invoking cy.intercept; legacy URLs are never cached/served,
+    // so any unintended legacy request would still be intercepted here.
+    expectOnlyAudioRequests(/\/audio\/01\.m4a(\?|$)/, { allowCached: true });
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression with legacy bezstratna value').to.be.gt(0.3);
     });
