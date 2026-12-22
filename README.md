@@ -132,13 +132,28 @@ documented MP3 fallback in the network panel.
 
 ## OpenCode harness
 
-Instructions live in `AGENTS.md`, product context in `PRODUCT.md`, and roles, model IDs and
-permissions only in `opencode.jsonc`. Validate with `node .opencode/check.mjs` (role
-configuration, permissions, policies, model catalog and pinned skill paths; it does not
-run tests or agents), then run `opencode`. `developer` coordinates and owns Git writes;
-`tester` edits only `tests/`; `ux` and `reviewer` are read-only (reviewer in a fresh
-session). External directories, publishing, destructive Git operations and protected
-files remain approval-gated or denied; these permissions are guardrails, not an OS sandbox.
+Instructions live in `AGENTS.md`, product context in `PRODUCT.md`, and roles, model IDs,
+permissions and hard policies only in `opencode.jsonc`. Validate with
+`node .opencode/check.mjs` (effective roles, models/providers, representative developer
+autonomy, prohibited operations and child boundaries; it does not run product tests or
+live agents), then run `opencode`.
+
+`developer` is the primary autonomous agent with shell, external-directory, file,
+network, Git and GitHub CLI access by default. Hard policies still deny privilege
+escalation, obvious destructive system or worktree operations, force-pushes, direct
+pushes to `main`, remote branch deletion, PR merging and protected credential files.
+`tester` may edit only `tests/`; `tester`, `reviewer` and `ux` do not inherit developer
+shell access, and `reviewer` and `ux` are read-only. These rules are practical
+guardrails, not an OS sandbox: task scope in `AGENTS.md` remains the main boundary.
+
+A normal implementation request authorizes a task branch from `origin/main`, commits, a
+non-force push to that branch and an open PR against `main` using native `git`/`gh`; it
+stops without merging. Publication is skipped only when the task explicitly excludes
+it. Do not rely on saved "always allow" approvals: they are local, project-scoped and
+not part of the repository. If project roles look missing, check
+`OPENCODE_DISABLE_PROJECT_CONFIG`: while set, project config is ignored; start a clean
+shell without it and verify with `opencode debug agents --standalone` and
+`node .opencode/check.mjs`.
 
 ## Sources and licences
 
