@@ -35,9 +35,10 @@ ffmpeg -i input.flac -map 0:a:0 -map_metadata -1 -map_chapters -1 \
 
 Each output was verified with `ffprobe` and a full `ffmpeg` decode: AAC-LC (`profile=LC`,
 `codec_tag_string=mp4a`), MPEG-4/M4A container, 44.1 kHz stereo, one audio stream only,
-matching tags, appropriate average bitrate (260–268 kb/s), duration within 0.001 s of the
-source after AAC delay/padding, and a valid fast-start layout (`moov` before `mdat`).
-The same checks are reusable independently of encoding via `tools/verify-audio.mjs`.
+matching tags, average stream bitrate 260–268 kb/s (the reusable verifier accepts
+240–280 kb/s), duration within 0.001 s of the source after AAC delay/padding, and a valid
+fast-start layout (`moov` before `mdat`). The same checks are reusable independently of
+encoding via `tools/verify-audio.mjs`.
 
 An independent true-peak comparison against the supplied WAV masters (`ffmpeg ebur128`,
 FFmpeg 8.0.1) found that the sources themselves sit at −0.3 dBFS true peak for tracks

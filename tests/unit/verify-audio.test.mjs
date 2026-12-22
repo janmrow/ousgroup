@@ -12,7 +12,13 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { album } from '../../site/album.js';
-import { AUDIO_SPEC, expectedTags, readTopLevelAtoms, verifyFastStart } from '../../tools/verify-audio.mjs';
+import {
+  AUDIO_SPEC,
+  expectedTags,
+  readTopLevelAtoms,
+  validateAudioInfo,
+  verifyFastStart,
+} from '../../tools/verify-audio.mjs';
 
 const tempDirs = [];
 after(() => {
@@ -111,5 +117,62 @@ test('readTopLevelAtoms rejects boxes that overrun the file and a truncated trai
   ];
   for (const [label, file] of cases) {
     assert.throws(() => readTopLevelAtoms(file), /atom|truncat|invalid/i, label);
+  }
+});
+
+function validProbeInfo() {
+  return {
+    streams: [
+      {
+        codec_type: 'audio',
+        codec_name: 'aac',
+        profile: 'LC',
+        codec_tag_string: 'mp4a',
+        sample_rate: '44100',
+        channels: 2,
+        bit_rate: '262000',
+        tags: {
+          artist: 'Tech',
+          album: '19:22',
+          track: '1/10',
+          title: 'Parabola Lotu',
+        },
+      },
+    ],
+    format: {
+      format_name: 'mov,mp4,m4a,3gp,3g2,mj2',
+      duration: '112.419002',
+      nb_streams: 1,
+      bit_rate: '263000',
+      tags: { major_brand: 'M4A ' },
+    },
+  };
+}
+
+test('validateAudioInfo accepts a valid probe fixture and reports each contract mismatch without FFmpeg', () => {
+  const track = album.tracks[0];
+  const options = { track, sourceDuration: track.duration };
+  assert.deepEqual(validateAudioInfo(validProbeInfo(), options), []);
+
+  const cases = [
+    ['missing stream', (info) => { info.streams = []; }, /exactly one stream/i],
+    ['multiple format streams', (info) => { info.format.nb_streams = 2; }, /exactly one stream/i],
+    ['wrong stream type', (info) => { info.streams[0].codec_type = 'video'; }, /stream is/i],
+    ['wrong codec', (info) => { info.streams[0].codec_name = 'mp3'; }, /codec is/i],
+    ['wrong profile', (info) => { info.streams[0].profile = 'HE-AAC'; }, /profile is/i],
+    ['wrong codec tag', (info) => { info.streams[0].codec_tag_string = 'avc1'; }, /codec tag is/i],
+    ['wrong container', (info) => { info.format.format_name = 'ogg'; }, /container is/i],
+    ['wrong brand', (info) => { info.format.tags.major_brand = 'isom'; }, /major brand is/i],
+    ['wrong sample rate', (info) => { info.streams[0].sample_rate = '48000'; }, /sample rate is/i],
+    ['wrong channels', (info) => { info.streams[0].channels = 1; }, /channels is/i],
+    ['bitrate below band', (info) => { info.streams[0].bit_rate = '230000'; }, /bitrate/i],
+    ['bitrate above band', (info) => { info.streams[0].bit_rate = '290000'; }, /bitrate/i],
+    ['duration drift', (info) => { info.format.duration = '112.4205'; }, /duration/i],
+    ['wrong tag', (info) => { info.streams[0].tags.title = 'Wrong'; }, /tag title/i],
+  ];
+  for (const [label, mutate, pattern] of cases) {
+    const info = validProbeInfo();
+    mutate(info);
+    assert.match(validateAudioInfo(info, options).join('; '), pattern, label);
   }
 });

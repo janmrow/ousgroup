@@ -124,12 +124,10 @@ export function expectedTags(track) {
   };
 }
 
-export function verifyEncodedAudio(file, { track, sourceDuration = track.duration } = {}) {
-  decodeAudio(file);
-  const info = probeAudio(file);
-  const streams = info.streams ?? [];
+export function validateAudioInfo(info, { track, sourceDuration = track.duration } = {}) {
+  const streams = info?.streams ?? [];
   const stream = streams[0] ?? {};
-  const format = info.format ?? {};
+  const format = info?.format ?? {};
   const formatName = String(format.format_name ?? '');
   const majorBrand = String(format.tags?.major_brand ?? '').trim();
   const encodedDuration = Number(format.duration);
@@ -186,6 +184,13 @@ export function verifyEncodedAudio(file, { track, sourceDuration = track.duratio
       errors.push(`tag ${key} is ${JSON.stringify(tags[key])}, expected ${JSON.stringify(expected)}`);
     }
   }
+  return errors;
+}
+
+export function verifyEncodedAudio(file, { track, sourceDuration = track.duration } = {}) {
+  decodeAudio(file);
+  const info = probeAudio(file);
+  const errors = validateAudioInfo(info, { track, sourceDuration });
   try {
     verifyFastStart(file);
   } catch (error) {
@@ -194,7 +199,14 @@ export function verifyEncodedAudio(file, { track, sourceDuration = track.duratio
   if (errors.length > 0) {
     throw new Error(`${basename(file)}: ${errors.join('; ')}`);
   }
-  return { format, stream, duration: encodedDuration, bitrate: encodedBitrate };
+  const format = info.format ?? {};
+  const stream = info.streams?.[0] ?? {};
+  return {
+    format,
+    stream,
+    duration: Number(format.duration),
+    bitrate: Number(stream.bit_rate ?? format.bit_rate),
+  };
 }
 
 function main() {
