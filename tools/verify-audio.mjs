@@ -18,9 +18,9 @@ export const AUDIO_SPEC = Object.freeze({
   majorBrand: 'M4A',
   sampleRate: 44100,
   channels: 2,
-  minBitrate: 200000,
-  maxBitrate: 320000,
-  durationTolerance: 0.005,
+  minBitrate: 240000,
+  maxBitrate: 280000,
+  durationTolerance: 0.001,
 });
 
 export function runAudioTool(command, args) {
@@ -236,7 +236,7 @@ function main() {
     return;
   }
   console.log(
-    `Verified ${passed} AAC-LC 256 kb/s .m4a asset(s): ${totalBytes} bytes total.`,
+    `Verified ${passed} AAC-LC .m4a asset(s) (256 kb/s target): ${totalBytes} bytes total.`,
   );
 }
 

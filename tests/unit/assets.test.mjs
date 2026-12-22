@@ -53,12 +53,12 @@ test('all ten album tracks reference exactly one existing, non-empty canonical .
     assert.ok(stat.isFile(), `track ${stem}: asset is not a file: ${track.src}`);
     assert.ok(stat.size > 0, `track ${stem}: asset is empty: ${track.src}`);
 
-    // AAC-LC at 256 kb/s ~= 32 kB/s. A generous band around that catches
+    // AAC-LC at 256 kb/s ~= 32 kB/s. A narrow band around that catches
     // truncated, wrong-bitrate and placeholder files without depending on
     // exact encoder padding.
     const bytesPerSecond = stat.size / track.duration;
     assert.ok(
-      bytesPerSecond > 20_000 && bytesPerSecond < 44_000,
+      bytesPerSecond > 30_000 && bytesPerSecond < 36_000,
       `track ${stem}: ${stat.size} bytes over ${track.duration}s is ${Math.round(bytesPerSecond)} B/s, not ~256 kb/s AAC`,
     );
   }
@@ -68,9 +68,6 @@ test('all ten album tracks reference exactly one existing, non-empty canonical .
 test('site/audio contains exactly the ten .m4a files and no legacy delivery assets', () => {
   const files = readdirSync(AUDIO_DIR).sort();
   assert.deepEqual(files, [...EXPECTED_FILES].sort(), 'site/audio must hold exactly 01.m4a..10.m4a');
-  for (const file of files) {
-    assert.doesNotMatch(file, /\.(mp3|ogg|flac|wav|opus)$/i, `legacy delivery asset present: ${file}`);
-  }
 });
 
 test('every .m4a is a faststart MP4 container carrying an mp4a (AAC) sample entry', () => {

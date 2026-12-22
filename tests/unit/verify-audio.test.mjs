@@ -43,7 +43,7 @@ function fixture(...chunks) {
   return file;
 }
 
-test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A container, 44100 Hz stereo, 200000-320000 b/s, duration tolerance 0.005', () => {
+test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A container, 44100 Hz stereo, 240000-280000 b/s, duration tolerance 0.001', () => {
   assert.equal(AUDIO_SPEC.codec, 'aac');
   assert.equal(AUDIO_SPEC.profile, 'LC');
   assert.equal(AUDIO_SPEC.codecTag, 'mp4a');
@@ -51,9 +51,9 @@ test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A contain
   assert.equal(AUDIO_SPEC.majorBrand, 'M4A');
   assert.equal(AUDIO_SPEC.sampleRate, 44100);
   assert.equal(AUDIO_SPEC.channels, 2);
-  assert.equal(AUDIO_SPEC.minBitrate, 200000);
-  assert.equal(AUDIO_SPEC.maxBitrate, 320000);
-  assert.equal(AUDIO_SPEC.durationTolerance, 0.005);
+  assert.equal(AUDIO_SPEC.minBitrate, 240000);
+  assert.equal(AUDIO_SPEC.maxBitrate, 280000);
+  assert.equal(AUDIO_SPEC.durationTolerance, 0.001);
 });
 
 test('expectedTags derives artist/album/track/title from the album manifest, including the bonus-track suffix', () => {
