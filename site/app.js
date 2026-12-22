@@ -933,6 +933,7 @@ function showExperienceReady() {
   transport.hidden = false;
   skipLink.hidden = false;
   backLink.hidden = albums.length <= 1;
+  observeTransportHeight();
   setNotice('');
   transport.dataset.status = 'idle';
 }
