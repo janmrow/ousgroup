@@ -186,7 +186,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,459,383 bytes (171.5 MB decimal; 21.4% of
+  published site tree is 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable

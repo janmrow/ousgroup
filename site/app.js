@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=1606a5c103a9';
+import { createPlayer } from './player.js?v=5a26eda487ba';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -96,28 +96,65 @@ function reloadFreshPage() {
 function recoverStaleShell(error) {
   console.error('OusGroup stale application shell:', error);
   const url = new URL(window.location.href);
-  if (url.searchParams.has('_ousgroup_refresh')) {
-    const legacyNotice = document.querySelector('[data-notice]');
-    const legacyStatus = document.querySelector('[data-status-text]');
-    const legacyRetry = document.querySelector('[data-retry]');
-    const legacyLive = document.querySelector('[data-live]');
-    for (const selector of ['[data-catalog-view]', '[data-album-view]', '[data-player]']) {
-      const view = document.querySelector(selector);
-      if (view) view.hidden = true;
-    }
-    if (legacyNotice) {
-      legacyNotice.hidden = false;
-      legacyNotice.dataset.kind = 'error';
-    }
-    if (legacyStatus) legacyStatus.textContent = BOOTSTRAP_ERROR_MESSAGE;
-    if (legacyLive) legacyLive.textContent = `${BOOTSTRAP_ERROR_MESSAGE} Spróbuj ponownie.`;
-    if (legacyRetry) {
-      legacyRetry.hidden = false;
-      legacyRetry.addEventListener('click', reloadFreshPage);
-    }
+  if (!url.searchParams.has('_ousgroup_refresh')) {
+    reloadFreshPage();
     return;
   }
-  reloadFreshPage();
+  const host =
+    document.querySelector('[data-notice-slot="page"]') ??
+    document.querySelector('.page') ??
+    document.body;
+  if (!host) return;
+  let legacyNotice = document.querySelector('[data-notice]');
+  if (!legacyNotice) {
+    legacyNotice = document.createElement('div');
+    legacyNotice.className = 'app-notice';
+    legacyNotice.dataset.notice = '';
+    host.prepend(legacyNotice);
+  } else if (legacyNotice.closest('[data-catalog-view], [data-album-view], [data-player]')) {
+    host.prepend(legacyNotice);
+  }
+  let legacyStatus = legacyNotice.querySelector('[data-status-text]');
+  if (!legacyStatus) {
+    legacyStatus = document.createElement('p');
+    legacyStatus.className = 'notice-text';
+    legacyStatus.dataset.statusText = '';
+    legacyNotice.prepend(legacyStatus);
+  }
+  let legacyRetry = legacyNotice.querySelector('[data-retry]');
+  if (!legacyRetry) {
+    legacyRetry = document.createElement('button');
+    legacyRetry.type = 'button';
+    legacyRetry.className = 'notice-button';
+    legacyRetry.dataset.retry = '';
+    legacyRetry.setAttribute('aria-label', 'Spróbuj ponownie');
+    legacyRetry.textContent = 'Spróbuj ponownie';
+    legacyNotice.append(legacyRetry);
+  }
+  let legacyLive = document.querySelector('[data-live]');
+  if (!legacyLive) {
+    legacyLive = document.createElement('p');
+    legacyLive.className = 'sr-only';
+    legacyLive.dataset.live = '';
+    legacyLive.setAttribute('role', 'status');
+    legacyLive.setAttribute('aria-live', 'polite');
+    legacyLive.setAttribute('aria-atomic', 'true');
+    host.append(legacyLive);
+  } else if (legacyLive.closest('[data-catalog-view], [data-album-view], [data-player]')) {
+    host.append(legacyLive);
+  }
+  for (const selector of ['[data-catalog-view]', '[data-album-view]', '[data-player]']) {
+    const view = document.querySelector(selector);
+    if (view) view.hidden = true;
+  }
+  legacyNotice.hidden = false;
+  legacyNotice.dataset.kind = 'error';
+  legacyNotice.style.color = 'var(--error)';
+  legacyStatus.textContent = BOOTSTRAP_ERROR_MESSAGE;
+  legacyLive.textContent = `${BOOTSTRAP_ERROR_MESSAGE} Spróbuj ponownie.`;
+  legacyRetry.hidden = false;
+  legacyRetry.disabled = false;
+  legacyRetry.addEventListener('click', reloadFreshPage);
 }
 
 if (missingElements.length > 0) {
@@ -1198,7 +1235,10 @@ async function loadCatalog() {
     showLoadError(error);
     if (hadNoticeFocus) retryButton.focus({ preventScroll: true });
   } finally {
-    if (activeLoadController === controller) activeLoadController = null;
+    if (activeLoadController === controller) {
+      controller.abort();
+      activeLoadController = null;
+    }
   }
 }
 

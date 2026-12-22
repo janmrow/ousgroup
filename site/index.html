@@ -10,63 +10,102 @@
       content="OusGroup — odtwarzacz albumów w przeglądarce."
     >
     <title>OusGroup</title>
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=1606a5c103a9">
     <script>
       (() => {
         const MESSAGE = 'Nie udało się wczytać albumów. Odśwież stronę i spróbuj ponownie.';
         const TIMEOUT_MS = 15000;
+        const HIDDEN_VIEWS = '[data-catalog-view], [data-album-view], [data-player]';
         let state = 'loading';
         let timer = 0;
-        let retryButton = null;
+        let applied = false;
+        const boundRetries = [];
         const reloadFresh = () => {
           const url = new URL(window.location.href);
           url.searchParams.set('_ousgroup_refresh', String(Date.now()));
           window.location.replace(url.href);
+        };
+        const bindRetry = (retry) => {
+          if (boundRetries.includes(retry)) return;
+          retry.addEventListener('click', reloadFresh);
+          boundRetries.push(retry);
+        };
+        const ensureErrorUi = () => {
+          if (applied || !document.body) return;
+          applied = true;
+          const host =
+            document.querySelector('[data-notice-slot="page"]') ??
+            document.querySelector('.page') ??
+            document.body;
+          let notice = document.querySelector('[data-notice]');
+          if (!notice) {
+            notice = document.createElement('div');
+            notice.className = 'app-notice';
+            notice.dataset.notice = '';
+            host.prepend(notice);
+          } else if (notice.closest(HIDDEN_VIEWS)) {
+            host.prepend(notice);
+          }
+          let status = notice.querySelector('[data-status-text]');
+          if (!status) {
+            status = document.createElement('p');
+            status.className = 'notice-text';
+            status.dataset.statusText = '';
+            notice.prepend(status);
+          }
+          let retry = notice.querySelector('[data-retry]');
+          if (!retry) {
+            retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'notice-button';
+            retry.dataset.retry = '';
+            retry.setAttribute('aria-label', 'Spróbuj ponownie');
+            retry.textContent = 'Spróbuj ponownie';
+            notice.append(retry);
+          }
+          let live = document.querySelector('[data-live]');
+          if (!live) {
+            live = document.createElement('p');
+            live.className = 'sr-only';
+            live.dataset.live = '';
+            live.setAttribute('role', 'status');
+            live.setAttribute('aria-live', 'polite');
+            live.setAttribute('aria-atomic', 'true');
+            host.append(live);
+          } else if (live.closest(HIDDEN_VIEWS)) {
+            host.append(live);
+          }
+          notice.hidden = false;
+          notice.dataset.kind = 'error';
+          status.textContent = MESSAGE;
+          live.textContent = MESSAGE;
+          retry.hidden = false;
+          retry.disabled = false;
+          bindRetry(retry);
+          for (const view of document.querySelectorAll(HIDDEN_VIEWS)) view.hidden = true;
+          document.title = 'OusGroup';
+        };
+        const scheduleApply = () => {
+          if (applied) return;
+          if (document.body && document.body.children.length > 0) {
+            ensureErrorUi();
+            return;
+          }
+          document.addEventListener('DOMContentLoaded', ensureErrorUi, { once: true });
+          window.setTimeout(ensureErrorUi, 0);
         };
         const revealFailure = (error) => {
           if (state === 'ready' || state === 'failed') return;
           state = 'failed';
           clearTimeout(timer);
           console.error('OusGroup bootstrap failed:', error);
-          const apply = () => {
-            const catalog = document.querySelector('[data-catalog-view]');
-            const album = document.querySelector('[data-album-view]');
-            const transport = document.querySelector('[data-player]');
-            const notice = document.querySelector('[data-notice]');
-            const status = document.querySelector('[data-status-text]');
-            const retry = document.querySelector('[data-retry]');
-            const live = document.querySelector('[data-live]');
-            if (catalog) catalog.hidden = true;
-            if (album) album.hidden = true;
-            if (transport) transport.hidden = true;
-            if (notice) {
-              notice.hidden = false;
-              notice.dataset.kind = 'error';
-            }
-            if (status) status.textContent = MESSAGE;
-            if (live) live.textContent = MESSAGE;
-            if (retry) {
-              retry.hidden = false;
-              if (retryButton !== retry) {
-                retryButton = retry;
-                retry.addEventListener('click', reloadFresh);
-              }
-            }
-            document.title = 'OusGroup';
-          };
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', apply, { once: true });
-          } else {
-            apply();
-          }
+          scheduleApply();
         };
         window.OusGroupBootstrap = {
           ready() {
             state = 'ready';
             clearTimeout(timer);
-            if (retryButton) retryButton.removeEventListener('click', reloadFresh);
-            retryButton = null;
+            for (const retry of boundRetries) retry.removeEventListener('click', reloadFresh);
+            boundRetries.length = 0;
           },
           fail(error) {
             revealFailure(error ?? new Error('bootstrap failure'));
@@ -92,7 +131,9 @@
         timer = window.setTimeout(() => revealFailure(new Error('bootstrap timeout')), TIMEOUT_MS);
       })();
     </script>
-    <script type="module" src="app.js?v=1606a5c103a9"></script>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="stylesheet" href="styles.css?v=5a26eda487ba">
+    <script type="module" src="app.js?v=5a26eda487ba"></script>
   </head>
   <body>
     <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>

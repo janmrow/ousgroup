@@ -174,6 +174,101 @@ async function waitForErrorNotice(page) {
   assert.notEqual(state.transportHidden, false, 'transport hidden behind error');
 }
 
+// Self-contained page-side snapshots for errors the fallback may
+// render before <body> forms (e.g. while a stylesheet is still held):
+// they only touch page globals, so Playwright can serialize them.
+function pageLoadErrorSnapshot() {
+  const visible = (el) => {
+    if (!el || el.hidden) return false;
+    const style = getComputedStyle(el);
+    return (
+      style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0
+    );
+  };
+  const hasStack = (text) =>
+    /TypeError|ReferenceError|SyntaxError|app\.js:\d+|:\d+:\d+/.test(text);
+  const textEl = [...document.querySelectorAll('[data-status-text], div, p, span')].find((el) => {
+    const text = el.textContent || '';
+    return (
+      visible(el) &&
+      /Nie udało się wczytać/.test(text) &&
+      text.length < 300 &&
+      !hasStack(text)
+    );
+  });
+  const action = [...document.querySelectorAll('button, a, [role="button"]')].find(
+    (el) =>
+      visible(el) &&
+      !el.disabled &&
+      /spróbuj ponownie|odśwież|załaduj ponownie/i.test(
+        el.textContent || el.getAttribute('aria-label') || '',
+      ),
+  );
+  if (!textEl || !action) return false;
+  return { text: textEl.textContent.trim(), hasText: true, hasAction: true };
+}
+
+async function waitForVisibleLoadError(page) {
+  await page.waitForFunction(pageLoadErrorSnapshot, undefined, { timeout: 8000 });
+  const state = await page.evaluate(pageLoadErrorSnapshot);
+  assert.equal(state?.hasText, true, 'visible Polish load error rendered');
+  assert.equal(state?.hasAction, true, 'visible retry/reload action rendered');
+  assert.doesNotMatch(
+    state.text,
+    /TypeError|ReferenceError|SyntaxError|app\.js:\d+|:\d+:\d+/,
+    'no stack trace in the visible error',
+  );
+  return state;
+}
+
+function pageCatalogOrLoadError() {
+  const visible = (el) => {
+    if (!el || el.hidden) return false;
+    const style = getComputedStyle(el);
+    return (
+      style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0
+    );
+  };
+  const catalog = document.querySelector('[data-catalog-view]');
+  if (visible(catalog) && document.querySelectorAll('[data-catalog-link]').length > 0) {
+    return 'catalog';
+  }
+  const hasText = [...document.querySelectorAll('[data-status-text], div, p, span')].some(
+    (el) =>
+      visible(el) && /Nie udało się wczytać/.test(el.textContent || '') && el.textContent.length < 300,
+  );
+  const hasAction = [...document.querySelectorAll('button, a, [role="button"]')].some(
+    (el) =>
+      visible(el) &&
+      !el.disabled &&
+      /spróbuj ponownie|odśwież|załaduj ponownie/i.test(
+        el.textContent || el.getAttribute('aria-label') || '',
+      ),
+  );
+  return hasText && hasAction ? 'error' : false;
+}
+
+function pageClickVisibleRecovery() {
+  const visible = (el) => {
+    if (!el || el.hidden) return false;
+    const style = getComputedStyle(el);
+    return (
+      style.display !== 'none' && style.visibility !== 'hidden' && el.getClientRects().length > 0
+    );
+  };
+  const action = [...document.querySelectorAll('button, a, [role="button"]')].find(
+    (el) =>
+      visible(el) &&
+      !el.disabled &&
+      /spróbuj ponownie|odśwież|załaduj ponownie/i.test(
+        el.textContent || el.getAttribute('aria-label') || '',
+      ),
+  );
+  if (!action) return false;
+  action.click();
+  return true;
+}
+
 async function makeReleaseB() {
   const dir = await mkdtemp(join(tmpdir(), 'ousgroup-release-b-'));
   tempDirs.push(dir);
@@ -347,6 +442,83 @@ for (const [label, browserKey, device] of BROWSERS) {
     }
   });
 
+  test(`mobile ${label}: hanging stylesheet does not block the bootstrap fallback; unhang + retry recovers`, async () => {
+    const catalog = await readCatalog();
+    const cssBody = await readFile(join(SITE_ROOT, 'styles.css'));
+    let hangStylesheet = true;
+    let stylesheetStarted;
+    const started = new Promise((resolveStarted) => {
+      stylesheetStarted = resolveStarted;
+    });
+    let heldStylesheetRes = null;
+    const releaseStylesheet = () => {
+      const res = heldStylesheetRes;
+      if (res && !res.destroyed && !res.writableEnded) {
+        res.writeHead(200, {
+          'Content-Type': 'text/css; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(cssBody);
+      }
+    };
+    const server = await startSiteServer({
+      cacheControl: 'no-store',
+      hook: (rel, req, res) => {
+        if (!hangStylesheet || !rel.startsWith('styles.css')) return false;
+        heldStylesheetRes = res;
+        stylesheetStarted();
+        return true;
+      },
+    });
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    try {
+      await page.clock.install();
+      // A held stylesheet blocks the load event (and, in the broken
+      // ordering, every following script): commit is as far as the
+      // navigation deterministically gets before the fallback timer.
+      await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
+      await started;
+      // The stylesheet request starting does NOT imply the inline
+      // fallback has executed: the preload scanner (WebKit in
+      // particular) can fetch CSS ahead of the parser reaching the
+      // script, and runFor() before its 15s timer is registered would
+      // advance past nothing. Wait for the fallback global first;
+      // waitForFunction re-checks on DOM mutations/rAF injected by
+      // Playwright, which still fire while the fake clock is frozen
+      // (the parser inserting the following head elements triggers
+      // the mutation check right after the script runs).
+      await page.waitForFunction(() => Boolean(window.OusGroupBootstrap), undefined, {
+        timeout: 8000,
+      });
+      await page.clock.runFor(16000);
+      // The fallback (installed before the stylesheet) must render a
+      // visible, actionable error even though CSS/DOMContentLoaded are
+      // still stalled — a blank page here is the regression.
+      await waitForVisibleLoadError(page);
+      hangStylesheet = false;
+      releaseStylesheet();
+      // After the unhang the document may either stay on the terminal
+      // fallback error (retry reloads fresh) or proceed into the
+      // catalog; either way it must settle, never stay blank/loading.
+      await page.waitForFunction(pageCatalogOrLoadError, undefined, { timeout: 8000 });
+      const settled = await page.evaluate(pageCatalogOrLoadError);
+      if (settled === 'error') {
+        assert.equal(
+          await page.evaluate(pageClickVisibleRecovery),
+          true,
+          'visible recovery action clicked',
+        );
+      }
+      await waitForCatalog(page, catalog.albums.length);
+    } finally {
+      hangStylesheet = false;
+      releaseStylesheet();
+      await context.close();
+      await server.close();
+    }
+  });
+
   test(`mobile ${label}: returning user with warmed cache stays consistent across two releases`, async () => {
     const catalog = await readCatalog();
     const releaseB = await makeReleaseB();
@@ -394,3 +566,89 @@ for (const [label, browserKey, device] of BROWSERS) {
     }
   });
 }
+
+// Sibling cancellation (Chromium only, to keep runtime low): when one
+// manifest fails immediately, the still-open sibling manifest request
+// must be aborted promptly — not left hanging until the shared
+// deadline — and retry must recover once the server is healthy again.
+test('mobile Chromium: sibling manifest held open is aborted when another manifest fails, then retry recovers', async () => {
+  const catalog = await readCatalog();
+  assert.ok(catalog.albums.length >= 2, 'test needs at least two catalog albums');
+  const [idA, idB] = catalog.albums;
+  let failMode = true;
+  let resolveBStarted;
+  let resolveBClosed;
+  const bStarted = new Promise((resolveStarted) => {
+    resolveBStarted = resolveStarted;
+  });
+  const bClosed = new Promise((resolveClosed) => {
+    resolveBClosed = resolveClosed;
+  });
+  let heldBRes = null;
+  const server = await startSiteServer({
+    cacheControl: 'no-store',
+    hook: (rel, req, res) => {
+      if (!failMode) return false;
+      if (rel === `albums/${idA}/album.json`) {
+        res.writeHead(500, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        });
+        res.end('{}');
+        return true;
+      }
+      if (rel === `albums/${idB}/album.json`) {
+        // Headers + partial body, then held open indefinitely.
+        heldBRes = res;
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        });
+        res.write('{"version":1,');
+        // ServerResponse 'close' only: it fires on premature
+        // termination of the held response (an abort), whereas the
+        // request 'close' can fire as soon as the GET message ends.
+        res.on('close', () => resolveBClosed());
+        resolveBStarted();
+        return true;
+      }
+      return false;
+    },
+  });
+  const context = await browsers.chromium.newContext({ ...devices['Pixel 5'] });
+  const page = await context.newPage();
+  try {
+    await page.goto(server.url, { waitUntil: 'domcontentloaded', timeout: 15000 });
+    await bStarted;
+    await waitForErrorNotice(page);
+    // Bounded wait for the server-side close event only: resolves the
+    // moment the abort lands, fails the test if it never does.
+    let closeTimer;
+    const closed = await Promise.race([
+      bClosed.then(() => true),
+      new Promise((resolveTimeout) => {
+        closeTimer = setTimeout(() => resolveTimeout(false), 5000);
+      }),
+    ]);
+    clearTimeout(closeTimer);
+    assert.equal(
+      closed,
+      true,
+      'held sibling manifest aborted promptly after the album failure (before any release/timeout)',
+    );
+    failMode = false;
+    if (heldBRes && !heldBRes.destroyed) {
+      try {
+        heldBRes.end();
+      } catch {
+        // Already torn down by the abort; nothing to release.
+      }
+    }
+    await page.locator('[data-retry]').click();
+    await waitForCatalog(page, catalog.albums.length);
+  } finally {
+    failMode = false;
+    await context.close();
+    await server.close();
+  }
+});

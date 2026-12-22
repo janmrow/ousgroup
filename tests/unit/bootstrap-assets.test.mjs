@@ -29,6 +29,10 @@ test('index.html, app.js and player import carry one matching relative release t
     html.indexOf('window.OusGroupBootstrap') < html.indexOf('type="module"'),
     'fallback is installed before the module entry can fail',
   );
+  assert.ok(
+    html.indexOf('window.OusGroupBootstrap') < html.indexOf('href="styles.css'),
+    'fallback is installed before the stylesheet so a stalled styles.css cannot block it',
+  );
   assert.match(html, /<link[^>]*href="styles\.css\?v=[0-9a-f]+"/, 'relative stylesheet URL');
   assert.match(html, /<script[^>]*src="app\.js\?v=[0-9a-f]+"/, 'relative module URL');
 });

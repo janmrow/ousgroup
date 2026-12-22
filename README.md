@@ -400,7 +400,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,459,383 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -427,7 +427,7 @@ are installed in CI with `npx playwright install --with-deps chromium webkit`.
   server MIME/range/traversal and legacy-format isolation, and importer
   orchestration/rollback via fake subprocesses (orchestration evidence only —
   never claimed as proof of real AAC encoding).
-- Cypress E2E (65 tests in Electron/Chromium) plays real AAC audio and covers
+- Cypress E2E (67 tests in Electron/Chromium) plays real AAC audio and covers
   bootstrap hardening (HTTP/module/init failures, stale-release HTML/DOM
   mismatch, bounded request/body timeouts on a shared catalog deadline, invalid
   manifest JSON and retry recovery), alongside the existing full single-album
@@ -454,8 +454,9 @@ are installed in CI with `npx playwright install --with-deps chromium webkit`.
   resize restore on both releases.
 - `tests/mobile/bootstrap.test.mjs` (Playwright, mobile Chromium and WebKit)
   covers successful mobile initialization, module-load failure recovery,
-  hanging catalog response bodies timing out and retry recovery, and a returning
-  user with a warmed browser cache across two application releases.
+  hanging catalog response bodies and hanging stylesheets timing out with retry
+  recovery, sibling manifest cancellation on failure, and a returning user with
+  a warmed browser cache across two application releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import

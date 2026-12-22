@@ -10,7 +10,10 @@
 //
 // Contracts the product fix must satisfy for these tests (see tester
 // report): the shared notice subtree in site/index.html is reused for
-// bootstrap failures (including module-load and incompatible-DOM ones);
+// bootstrap failures (including module-load and incompatible-DOM ones)
+// and recreated visibly when [data-notice]/[data-status-text]/
+// [data-retry] are missing or the legacy notice sits in a container
+// that gets hidden;
 // a recovery action in a dead-module/incompatible-DOM state performs a
 // full reload (a plain catalog refetch in the same broken document would
 // loop); module/init/DOM failures surface promptly (well within the 8s
@@ -49,13 +52,15 @@ const STALE_PICKER_APP = [
   "albumSelect.addEventListener('change', () => {});",
 ].join('\n');
 
-// Minimal picker-era document (cached HTML from a previous release):
-// unversioned app.js, a picker <select>, NO catalog list/view, but the
-// shared notice subtree ([data-status-text] + hidden [data-retry]) that
-// a hardened current app.js / fallback can still surface an actionable
-// error in. Only served for the first document request of a test;
-// a reload then passes through to the real current index.html, which
-// models the browser eventually fetching the fresh release.
+// Minimal picker-era document (cached HTML from a previous release),
+// matching the real previous layout: unversioned app.js, a picker
+// <select>, NO catalog list/view, and the shared notice subtree
+// ([data-status-text] + hidden [data-retry] + live region) INSIDE the
+// visible <aside data-player> transport — so an error merely revealed
+// there becomes invisible again as soon as the transport is hidden.
+// Only served for the first document request of a test; a reload then
+// passes through to the real current index.html, which models the
+// browser eventually fetching the fresh release.
 const LEGACY_PICKER_HTML = `<!doctype html>
 <html lang="pl">
   <head>
@@ -67,12 +72,6 @@ const LEGACY_PICKER_HTML = `<!doctype html>
   </head>
   <body>
     <div class="page">
-      <div class="app-notice" data-notice>
-        <p class="notice-text" data-status-text>Ładowanie albumów…</p>
-        <button type="button" data-retry hidden aria-label="Spróbuj ponownie">Spróbuj ponownie</button>
-        <button type="button" data-restart hidden>Odtwórz album ponownie</button>
-      </div>
-      <p data-live role="status" aria-live="polite" aria-atomic="true"></p>
       <main data-album-view>
         <label>
           Album
@@ -84,7 +83,14 @@ const LEGACY_PICKER_HTML = `<!doctype html>
         <ol id="tracklist"></ol>
       </main>
     </div>
-    <aside data-player hidden aria-label="Odtwarzacz albumu"></aside>
+    <aside data-player aria-label="Odtwarzacz albumu">
+      <div class="app-notice" data-notice>
+        <p class="notice-text" data-status-text>Ładowanie albumów…</p>
+        <button type="button" data-retry hidden aria-label="Spróbuj ponownie">Spróbuj ponownie</button>
+        <button type="button" data-restart hidden>Odtwórz album ponownie</button>
+      </div>
+      <p data-live role="status" aria-live="polite" aria-atomic="true"></p>
+    </aside>
     <audio id="audio" preload="none"></audio>
   </body>
 </html>`;
@@ -94,8 +100,12 @@ let pendingCatalog = [];
 let pendingManifestB = [];
 let documentFixtureHtml = null;
 let documentFixtureServed = false;
+let documentInterceptRegistered = false;
 let currentIndexHtml = '';
 let missingCatalogListHtml = '';
+let missingNoticeHtml = '';
+let missingStatusHtml = '';
+let missingRetryHtml = '';
 
 function resetState() {
   Object.assign(state, {
@@ -114,6 +124,7 @@ function resetState() {
   pendingManifestB = [];
   documentFixtureHtml = null;
   documentFixtureServed = false;
+  documentInterceptRegistered = false;
 }
 
 // Intercept gates: while armed, the reply is held until releaseGate()
@@ -155,6 +166,11 @@ function abandonGate(pending) {
 function serveDocumentFixtureOnce(html) {
   documentFixtureHtml = html;
   documentFixtureServed = false;
+  // Register the document intercepts once per test; later phases in the
+  // same test only swap documentFixtureHtml/documentFixtureServed (via
+  // cy.then, in queue order) and must not stack duplicate intercepts.
+  if (documentInterceptRegistered) return;
+  documentInterceptRegistered = true;
   const handler = (req) => {
     if (documentFixtureHtml && !documentFixtureServed) {
       documentFixtureServed = true;
@@ -170,6 +186,8 @@ function serveDocumentFixtureOnce(html) {
   };
   cy.intercept('GET', '**/ousgroup/', handler);
   cy.intercept('GET', '**/ousgroup/index.html', handler);
+  // A still-stale second load already carrying the refresh marker.
+  cy.intercept('GET', '**/ousgroup/?_ousgroup_refresh=*', handler);
 }
 
 function normalizeText(value) {
@@ -201,20 +219,59 @@ function findRecoveryAction(doc) {
   );
 }
 
+function textHasStackLeak(text) {
+  return /\b(?:TypeError|ReferenceError|SyntaxError)\b|Cannot read (?:properties|property)|(?:app|player)\.js:\d+|:\d+:\d+/.test(
+    text,
+  );
+}
+
+// A fallback-created error may live in freshly rendered markup without
+// (or instead of) [data-status-text]. Find the first *visible* element
+// carrying the Polish load-error text; elements inside hidden
+// containers have no client rects and never qualify.
+function findVisibleErrorLeaf(doc) {
+  const candidates = [...doc.querySelectorAll('[data-status-text], [role="alert"], div, p, span')];
+  for (const el of candidates) {
+    if (!isVisibleEl(el)) continue;
+    const candidateText = normalizeText(el.textContent);
+    if (
+      !candidateText ||
+      candidateText === 'Ładowanie albumów…' ||
+      candidateText.length > 300 ||
+      textHasStackLeak(candidateText) ||
+      !/nie udało się|nie można|błąd/i.test(candidateText)
+    ) {
+      continue;
+    }
+    return { el, text: candidateText };
+  }
+  return null;
+}
+
 function loadErrorState(doc) {
   const statusEl = doc.querySelector('[data-status-text]');
-  const text = normalizeText(statusEl?.textContent);
-  const hasStackLeak =
-    /\b(?:TypeError|ReferenceError|SyntaxError)\b|Cannot read (?:properties|property)|(?:app|player)\.js:\d+|:\d+:\d+/.test(
-      text,
-    );
+  let text = normalizeText(statusEl?.textContent);
+  let textEl = statusEl;
+  const visibleLeaf = findVisibleErrorLeaf(doc);
+  if (visibleLeaf && (!text || text === 'Ładowanie albumów…' || !isVisibleEl(statusEl))) {
+    text = visibleLeaf.text;
+    textEl = visibleLeaf.el;
+  }
+  const hasStackLeak = textHasStackLeak(text);
   const isError = Boolean(
     text &&
       text !== 'Ładowanie albumów…' &&
       !hasStackLeak &&
       /nie udało się|nie można|błąd/i.test(text),
   );
-  return { text, isError, hasStackLeak, action: isError ? findRecoveryAction(doc) : null };
+  return {
+    text,
+    isError,
+    hasStackLeak,
+    textEl,
+    textVisible: isVisibleEl(textEl),
+    action: isError ? findRecoveryAction(doc) : null,
+  };
 }
 
 function expectActionableLoadError(pattern = /Nie udało się wczytać/) {
@@ -224,6 +281,7 @@ function expectActionableLoadError(pattern = /Nie udało się wczytać/) {
     expect(result.text, 'load error replaces the loading text').to.match(pattern);
     expect(result.text, 'not stuck on loading').to.not.eq('Ładowanie albumów…');
     expect(result.hasStackLeak, 'no stack trace / module reference in the UI').to.eq(false);
+    expect(result.textVisible, 'error text rendered outside any hidden container').to.eq(true);
     expect(result.action, 'visible enabled retry/reload action').to.exist;
   });
   // No partial experience behind the error in the current document.
@@ -336,6 +394,22 @@ describe('bootstrap hardening', () => {
       // fallback), minus [data-catalog-list].
       missingCatalogListHtml = currentIndexHtml.replace(
         /<ul\b[^>]*\bdata-catalog-list\b[^>]*>[\s\S]*?<\/ul>/,
+        '',
+      );
+      // Error-UI elements removed one at a time from the shipped
+      // document. The lookaheads keep [data-notice-slot] intact, and
+      // the patterns target element tags (the inline fallback script
+      // legitimately mentions these selectors as strings).
+      missingNoticeHtml = currentIndexHtml.replace(
+        /<div\b[^>]*\sdata-notice(?=[\s>])[^>]*>[\s\S]*?<\/div>/,
+        '',
+      );
+      missingStatusHtml = currentIndexHtml.replace(
+        /<p\b[^>]*\sdata-status-text(?=[\s>])[^>]*>[\s\S]*?<\/p>/,
+        '',
+      );
+      missingRetryHtml = currentIndexHtml.replace(
+        /<button\b[^>]*\sdata-retry(?=[\s>])[^>]*>[\s\S]*?<\/button>/,
         '',
       );
     });
@@ -456,6 +530,31 @@ describe('bootstrap hardening', () => {
     expectSettledThenRecover();
   });
 
+  it('legacy HTML with _ousgroup_refresh already present (still-stale second load): error is visible outside hidden containers and retry reloads fresh to the catalog', () => {
+    cy.viewport(390, 844);
+    serveDocumentFixtureOnce(LEGACY_PICKER_HTML);
+    cy.visit('/ousgroup/?_ousgroup_refresh=1234');
+    // The auto-reload loop guard stops reloading and must instead show
+    // the error where users can see it: the legacy notice lives inside
+    // the transport <aside>, so revealing it there and then hiding the
+    // transport is a blank page. The text and the action must both be
+    // genuinely visible (not inside any hidden container), with the
+    // album view hidden behind the error.
+    cy.get('body').should(($body) => {
+      const result = loadErrorState($body.get(0).ownerDocument);
+      expect(result.text, 'Polish error text').to.match(/Nie udało się wczytać/);
+      expect(result.textVisible, 'error text visible outside hidden containers').to.eq(true);
+      expect(result.hasStackLeak, 'no stack trace in the UI').to.eq(false);
+      expect(
+        Boolean(result.action),
+        'visible enabled retry/reload outside hidden containers',
+      ).to.eq(true);
+    });
+    cy.get('[data-album-view]').should('be.hidden');
+    clickRecoveryAction();
+    expectCatalog();
+  });
+
   it('missing required DOM in the current document ([data-catalog-list] removed): actionable error or safe reload, never indefinite loading', () => {
     cy.viewport(390, 844);
     cy.then(() => {
@@ -467,6 +566,37 @@ describe('bootstrap hardening', () => {
     serveDocumentFixtureOnce(missingCatalogListHtml);
     cy.visit('/ousgroup/');
     expectSettledThenRecover();
+  });
+
+  it('missing or relocated error UI ([data-notice], [data-status-text], or [data-retry] removed from current HTML): fallback renders a visible Polish error + retry and recovers', () => {
+    cy.viewport(390, 844);
+    cy.then(() => {
+      expect(missingNoticeHtml, 'setup: notice element removed').to.not.match(
+        /<div\b[^>]*\sdata-notice(?=[\s>])/,
+      );
+      expect(missingStatusHtml, 'setup: status element removed').to.not.match(
+        /<p\b[^>]*\sdata-status-text(?=[\s>])/,
+      );
+      expect(missingRetryHtml, 'setup: retry element removed').to.not.match(
+        /<button\b[^>]*\sdata-retry(?=[\s>])/,
+      );
+    });
+    // One phase per removed element; each phase's reload passes through
+    // to the real current document, so recovery must reach the catalog.
+    serveDocumentFixtureOnce(missingNoticeHtml);
+    const runMissingErrorUiFixture = (html) => {
+      cy.then(() => {
+        documentFixtureHtml = html;
+        documentFixtureServed = false;
+      });
+      cy.visit('/ousgroup/');
+      expectActionableLoadError(/Nie udało się wczytać/);
+      clickRecoveryAction();
+      expectCatalog();
+    };
+    runMissingErrorUiFixture(missingNoticeHtml);
+    runMissingErrorUiFixture(missingStatusHtml);
+    runMissingErrorUiFixture(missingRetryHtml);
   });
 
   it('unavailable JS assets (app.js 404, then transitive player.js 404): actionable Polish error before/without app init, retry reload recovers', () => {
