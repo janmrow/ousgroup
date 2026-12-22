@@ -21,12 +21,11 @@ then identify its artist, title, artwork and tracklist.
     <https://janmrow.github.io/ousgroup/?album=19-22>; mix/master credits from
     the supplied tracklist are Mix & Master: Michos for 01 and 03–09, Tech for
     02, Hugiz for 10; track 10 is marked Bonus Track).
-  - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 33 tracks; direct
-    link <https://janmrow.github.io/ousgroup/?album=nwp>; track 33
-    `Mantua` is a Bonus Track). `releaseDate` is omitted because the supplied
-    artwork and file metadata do not establish an unambiguous release year
+  - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 2016, 33 tracks;
+    direct link <https://janmrow.github.io/ousgroup/?album=nwp>; track 33
+    `Mantua` is a Bonus Track). `releaseDate` is `2016` per owner confirmation
     (the front cover carries a `NIELEGAL II 2015` mark and the bonus WAV carries
-    a 2016 creation date); the catalog shows a neutral `—`. Its display
+    a 2016 creation date); the catalog shows `2016`. Its display
     tracklist follows the supplied back cover, which resolves filename
     differences for tracks 04 (`Wsiadasz?`), 18 (`Wszystko FUNKcjonuje jak
     należy`), 22 (`Czy jeszcze to odzyskam?`), 23 (`Co się dzieje z Techem?`)
@@ -153,7 +152,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,443,575 bytes (171.4 MB decimal; 21.4% of
+  published site tree is 60 files, 171,443,600 bytes (171.4 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable

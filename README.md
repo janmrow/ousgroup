@@ -7,10 +7,10 @@ releases in presentation order:
 - **Tech — 19:22** (album id `19-22`, 2026, ten tracks; `19:22` is the album
   title, not a running time). Direct link:
   <https://janmrow.github.io/ousgroup/?album=19-22>.
-- **Tech — (N)asz (W)spólny (P)rojekt** (album id `nwp`, 33 tracks including the
-  bonus track `Mantua`, no release year stated; catalog shows `—`). Its display
-  tracklist follows the supplied back cover, and it includes both front cover
-  and back artwork as published release assets. Direct link:
+- **Tech — (N)asz (W)spólny (P)rojekt** (album id `nwp`, 2016, 33 tracks
+  including the bonus track `Mantua`). Its display tracklist follows the
+  supplied back cover, and it includes both front cover and back artwork as
+  published release assets. Direct link:
   <https://janmrow.github.io/ousgroup/?album=nwp>.
 
 Plain HTML, CSS and JavaScript modules under `/ousgroup/`: one native `<audio>`
@@ -339,7 +339,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,443,575 bytes (171.4 MB decimal; 21.4% of
+Current published tree: 60 files, 171,443,600 bytes (171.4 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
