@@ -44,14 +44,21 @@ then identify its artist, title, artwork and tracklist.
   show a Polish error with an explicit retry rather than a functional-looking
   player. Artwork load failure keeps a surface box with the supplied alt text and
   never shows a previous album's cover.
-- Audio standard version 1: every track is delivered once as AAC-LC 256 kb/s
-  (accepted measured band 240–280 kb/s) in an M4A/MP4 container (`mp4a`, major
-  brand M4A), stereo, source sample rate preserved without resampling for at
-  least 44.1 kHz and 48 kHz, fast start, one stream, metadata tags, complete
-  decode and decoded True Peak ≤ -1.0 dBTP. There is no quality selector,
-  lossless playback mode, format prioritization, codec fallback or quality
-  preference; the obsolete `ousgroup.quality` localStorage value is ignored.
-  AAC is lossy and is never advertised as lossless.
+- Audio standard version 1: every track is delivered once as AAC-LC with the
+  mandatory 256 kb/s encoder target (`-b:a 256k`) in an M4A/MP4 container
+  (`mp4a`, major brand M4A), stereo, source sample rate preserved without
+  resampling for at least 44.1 kHz and 48 kHz, fast start, one stream, metadata
+  tags, complete decode and decoded True Peak ≤ -1.0 dBTP. The 256 kb/s target is
+  distinct from content-dependent measured average output bitrate: low-complexity,
+  quiet or silent material can legitimately measure well below 240 kb/s, measured
+  bitrate is recorded in reports, must be finite/positive with a 280 kb/s upper
+  safeguard, and values below 240 kb/s only emit a diagnostic warning. Valid
+  measured digital silence is represented as explicit `truePeakDb: null` (-inf
+  dBTP) and accepted below the ceiling; missing, malformed or failed measurements
+  fail closed. There is no quality selector, lossless playback mode, format
+  prioritization, codec fallback or quality preference; the obsolete
+  `ousgroup.quality` localStorage value is ignored. AAC is lossy and is never
+  advertised as lossless.
 - The migrated `19-22` release preserves all PR #7 delivered assets
   byte-for-byte: ten M4A files with their original uniform −3.7 dB gain reduction
   (applied to the original lossless WAV masters before encoding, never
@@ -79,7 +86,9 @@ then identify its artist, title, artwork and tracklist.
   and `docs/templates/album.json` are the authoritative standards/workflow.
   `npm run verify:catalog` (FFmpeg-free) checks metadata, canonical paths/files,
   basic MP4/WebP integrity, size limits and reports; `npm run verify:audio`
-  (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification. Current
+  (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
+  positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
+  only, explicit `null` true peak for measured digital silence). Current
   published site size is about 73.6 MB decimal, well below the documented
   800 MB early-warning threshold, 1 GB GitHub Pages published-site limit, 50 MiB
   Git per-file warning, 100 MiB hard file limit and 100 GB/month soft bandwidth

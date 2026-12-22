@@ -16,8 +16,11 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   AUDIO_SPEC,
   LOSSLESS_SOURCE_CODECS,
+  isTruePeakMeasurement,
   validateFileSize,
   validateGainDb,
+  validateMeasuredBitrate,
+  validateTruePeak,
 } from './audio-policy.mjs';
 import {
   checkPublicationSize,
@@ -197,14 +200,42 @@ export function validateAlbumReport(report, album, albumDir, label = 'report') {
     if (encoding.targetBitrateBps !== AUDIO_SPEC.targetBitrate) {
       errors.push(`${label}.encoding.targetBitrateBps must be ${AUDIO_SPEC.targetBitrate}`);
     }
-    if (
-      !Array.isArray(encoding.bitrateRangeBps) ||
-      encoding.bitrateRangeBps.length !== 2 ||
-      encoding.bitrateRangeBps[0] !== AUDIO_SPEC.minBitrate ||
-      encoding.bitrateRangeBps[1] !== AUDIO_SPEC.maxBitrate
-    ) {
+    const hasLegacyBitrateRange = encoding.bitrateRangeBps !== undefined;
+    if (hasLegacyBitrateRange) {
+      if (
+        !Array.isArray(encoding.bitrateRangeBps) ||
+        encoding.bitrateRangeBps.length !== 2 ||
+        encoding.bitrateRangeBps[0] !== AUDIO_SPEC.lowBitrateWarningThreshold ||
+        encoding.bitrateRangeBps[1] !== AUDIO_SPEC.maxMeasuredBitrate
+      ) {
+        errors.push(
+          `${label}.encoding.bitrateRangeBps legacy field must be [${AUDIO_SPEC.lowBitrateWarningThreshold}, ${AUDIO_SPEC.maxMeasuredBitrate}]`,
+        );
+      }
+    }
+    const hasNewBitratePolicy =
+      encoding.maxMeasuredBitrateBps !== undefined ||
+      encoding.lowBitrateWarningThresholdBps !== undefined;
+    if (encoding.maxMeasuredBitrateBps !== undefined) {
+      if (encoding.maxMeasuredBitrateBps !== AUDIO_SPEC.maxMeasuredBitrate) {
+        errors.push(
+          `${label}.encoding.maxMeasuredBitrateBps must be ${AUDIO_SPEC.maxMeasuredBitrate}`,
+        );
+      }
+    }
+    if (encoding.lowBitrateWarningThresholdBps !== undefined) {
+      if (
+        encoding.lowBitrateWarningThresholdBps !==
+        AUDIO_SPEC.lowBitrateWarningThreshold
+      ) {
+        errors.push(
+          `${label}.encoding.lowBitrateWarningThresholdBps must be ${AUDIO_SPEC.lowBitrateWarningThreshold}`,
+        );
+      }
+    }
+    if (!hasLegacyBitrateRange && !hasNewBitratePolicy) {
       errors.push(
-        `${label}.encoding.bitrateRangeBps must be [${AUDIO_SPEC.minBitrate}, ${AUDIO_SPEC.maxBitrate}]`,
+        `${label}.encoding must record maxMeasuredBitrateBps and lowBitrateWarningThresholdBps (or the legacy bitrateRangeBps field)`,
       );
     }
     if (encoding.truePeakCeilingDb !== AUDIO_SPEC.maxTruePeakDb) {
@@ -308,8 +339,10 @@ export function validateAlbumReport(report, album, albumDir, label = 'report') {
         ) {
           errors.push(`${trackLabel}.source.durationSeconds differs from album.json duration`);
         }
-        if (typeof source.truePeakDb !== 'number' || !Number.isFinite(source.truePeakDb)) {
-          errors.push(`${trackLabel}.source.truePeakDb must be finite`);
+        if (!isTruePeakMeasurement(source.truePeakDb)) {
+          errors.push(
+            `${trackLabel}.source.truePeakDb must be finite or null for measured digital silence`,
+          );
         }
         if (source.sha256 !== undefined && !SHA256_PATTERN.test(source.sha256)) {
           errors.push(`${trackLabel}.source.sha256 must be a 64-char lowercase hex digest`);
@@ -327,19 +360,17 @@ export function validateAlbumReport(report, album, albumDir, label = 'report') {
         ) {
           errors.push(`${trackLabel}.output.durationSeconds differs from album.json duration`);
         }
-        if (
-          !Number.isFinite(output.bitrateBps) ||
-          output.bitrateBps < AUDIO_SPEC.minBitrate ||
-          output.bitrateBps > AUDIO_SPEC.maxBitrate
-        ) {
-          errors.push(`${trackLabel}.output.bitrateBps must be within the accepted bitrate band`);
+        for (const bitrateError of validateMeasuredBitrate(output.bitrateBps)) {
+          errors.push(`${trackLabel}.output.bitrateBps: ${bitrateError}`);
         }
-        if (
-          typeof output.truePeakDb !== 'number' ||
-          !Number.isFinite(output.truePeakDb) ||
-          output.truePeakDb > AUDIO_SPEC.maxTruePeakDb
-        ) {
-          errors.push(`${trackLabel}.output.truePeakDb must be finite and <= ${AUDIO_SPEC.maxTruePeakDb} dBTP`);
+        if (!isTruePeakMeasurement(output.truePeakDb)) {
+          errors.push(
+            `${trackLabel}.output.truePeakDb must be finite or null for measured digital silence`,
+          );
+        } else {
+          for (const peakError of validateTruePeak(output.truePeakDb)) {
+            errors.push(`${trackLabel}.output.truePeakDb: ${peakError}`);
+          }
         }
         if (!Number.isInteger(output.sizeBytes) || output.sizeBytes <= 0) {
           errors.push(`${trackLabel}.output.sizeBytes must be a positive integer`);

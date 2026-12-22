@@ -9,6 +9,8 @@ import {
   AUDIO_SPEC,
   encodingArgs,
   formatGainDb,
+  formatTruePeakDb,
+  isTruePeakMeasurement,
   pad2,
   sourceSummary,
   validateLosslessSource,
@@ -23,9 +25,16 @@ import {
 } from './verify-audio.mjs';
 
 export function gainSearchPlan(maxSourceTruePeakDb) {
+  if (
+    maxSourceTruePeakDb !== null &&
+    (typeof maxSourceTruePeakDb !== 'number' || !Number.isFinite(maxSourceTruePeakDb))
+  ) {
+    throw new Error(`Invalid source true-peak measurement: ${String(maxSourceTruePeakDb)}`);
+  }
+  const peakDb = maxSourceTruePeakDb === null ? -Infinity : maxSourceTruePeakDb;
   const step = AUDIO_SPEC.gainStepDb;
   const maxSteps = Math.round(AUDIO_SPEC.maxGainReductionDb / step);
-  const needed = Math.max(0, maxSourceTruePeakDb - AUDIO_SPEC.maxTruePeakDb);
+  const needed = Math.max(0, peakDb - AUDIO_SPEC.maxTruePeakDb);
   const startSteps = needed <= 0 ? 0 : Math.ceil(needed / step - 1e-9);
   if (startSteps > maxSteps) {
     return {
@@ -39,7 +48,7 @@ export function gainSearchPlan(maxSourceTruePeakDb) {
   }
   const candidates = [];
   for (let steps = startSteps; steps <= maxSteps; steps += 1) {
-    candidates.push(-steps / 10);
+    candidates.push(steps === 0 ? 0 : -steps / 10);
   }
   return { startSteps, maxSteps, candidates };
 }
@@ -54,8 +63,8 @@ export function analyzeAlbumSources(album, tracks) {
       throw new Error(`Unsupported or invalid source for ${label}: ${errors.join('; ')}`);
     }
     const truePeakDb = measureDecodedTruePeak(track.sourcePath);
-    if (!Number.isFinite(truePeakDb)) {
-      throw new Error(`No finite True Peak measurement for ${label}`);
+    if (!isTruePeakMeasurement(truePeakDb)) {
+      throw new Error(`Invalid True Peak measurement for ${label}: ${String(truePeakDb)}`);
     }
     analyzed.push({
       number: track.number,
@@ -96,18 +105,34 @@ export function encodeAlbumAudio({ album, analyzedSources, audioDir }) {
   }
   mkdirSync(audioDir, { recursive: true });
 
-  const maxSourceTruePeakDb = Math.max(...analyzedSources.map((source) => source.truePeakDb));
+  for (const source of analyzedSources) {
+    if (!isTruePeakMeasurement(source.truePeakDb)) {
+      throw new Error(
+        `Invalid analyzed source true-peak measurement for track ${pad2(source.number)}: ${String(source.truePeakDb)}`,
+      );
+    }
+  }
+  const finiteSourcePeaks = analyzedSources
+    .map((source) => source.truePeakDb)
+    .filter((value) => value !== null);
+  const maxSourceTruePeakDb =
+    finiteSourcePeaks.length === 0 ? null : Math.max(...finiteSourcePeaks);
   const plan = gainSearchPlan(maxSourceTruePeakDb);
   if (plan.error) throw new Error(plan.error);
 
   // Hottest source first catches a failing candidate without encoding every track.
-  const encodeOrder = [...analyzedSources].sort((a, b) => b.truePeakDb - a.truePeakDb);
+  const encodeOrder = [...analyzedSources].sort(
+    (a, b) =>
+      (b.truePeakDb === null ? -Infinity : b.truePeakDb) -
+      (a.truePeakDb === null ? -Infinity : a.truePeakDb),
+  );
   const measurements = new Map();
   let lastFailure = null;
 
   for (let index = 0; index < plan.candidates.length; index += 1) {
     const gainDb = plan.candidates[index];
     measurements.clear();
+    let candidateWarnings = [];
     let candidatePassed = true;
     try {
       for (const source of encodeOrder) {
@@ -131,6 +156,7 @@ export function encodeAlbumAudio({ album, analyzedSources, audioDir }) {
           truePeakDb: inspected.truePeakDb,
           bytes: inspected.bytes,
         });
+        candidateWarnings = [...new Set([...candidateWarnings, ...inspected.warnings])];
         if (!inspected.passesTruePeak) {
           candidatePassed = false;
           lastFailure = {
@@ -155,6 +181,7 @@ export function encodeAlbumAudio({ album, analyzedSources, audioDir }) {
         gainDb,
         attempts: index + 1,
         maxSourceTruePeakDb,
+        warnings: candidateWarnings,
         tracks: album.tracks.map((track) => ({
           number: track.number,
           ...measurements.get(track.number),
@@ -195,9 +222,10 @@ function main() {
     console.log(
       `${pad2(track.number)} ${trackMeta.title}: ${track.bytes} B, ` +
         `${Math.round(track.bitrate / 1000)} kb/s, ${track.duration.toFixed(6)} s, ` +
-        `true peak ${track.truePeakDb.toFixed(3)} dBTP`,
+        `true peak ${formatTruePeakDb(track.truePeakDb)}`,
     );
   }
+  for (const warning of result.warnings) console.warn(`WARNING: ${warning}`);
   console.log(
     `Encoded ${result.tracks.length} AAC-LC 256 kb/s track(s), uniform gain ${formatGainDb(result.gainDb)} dB, ` +
       `search attempts ${result.attempts}, ceiling ${AUDIO_SPEC.maxTruePeakDb} dBTP.`,

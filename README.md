@@ -46,9 +46,12 @@ masters. The authoritative policy is `docs/AUDIO_STANDARD.md` and
 format prioritization, codec fallback or quality preference. The obsolete
 `ousgroup.quality` localStorage value is ignored.
 
-AAC-LC at 256 kb/s was chosen for high-quality music playback, broad native
-browser support, reasonable asset size and one simple source path per track. AAC
-is lossy and is never advertised as lossless.
+AAC-LC with a 256 kb/s encoder target was chosen for high-quality music playback,
+broad native browser support, reasonable asset size and one simple source path per
+track. The 256 kb/s value is the configured encoder target (`-b:a 256k`); measured
+average output bitrate is content-dependent and is recorded with a 280 kb/s upper
+safeguard and 240 kb/s diagnostic warning threshold, not a mandatory lower band.
+AAC is lossy and is never advertised as lossless.
 
 ### Tech — 19:22 (album 19-22)
 
@@ -88,10 +91,13 @@ and decoded True Peak −3.504 to −1.210 dBTP.
 
 ### Future albums
 
-`docs/AUDIO_STANDARD.md` defines the permanent standard: AAC-LC 256 kb/s, M4A
-container, one file per track, lossless WAV/FLAC sources verified by actual codec,
-44.1/48 kHz stereo preserved without resampling, decoded True Peak ≤ −1.0 dBTP,
-no lossy-to-lossy transcoding and no compression/limiting/EQ/normalization.
+`docs/AUDIO_STANDARD.md` defines the permanent standard: AAC-LC with a 256 kb/s
+encoder target, M4A container, one file per track, lossless WAV/FLAC sources
+verified by actual codec, 44.1/48 kHz stereo preserved without resampling, decoded
+True Peak ≤ −1.0 dBTP (finite dBTP or explicit `null` for measured digital
+silence in reports; per-frame + summary measurement rejects missing/malformed
+measurements), low measured bitrates warned rather than rejected, no
+lossy-to-lossy transcoding and no compression/limiting/EQ/normalization.
 Whenever True Peak correction is needed, the importer derives a fresh album-wide
 uniform gain on a bounded 0.1 dB grid from source-derived lower bound to a 12 dB
 cap, re-encodes from lossless sources at each candidate and measures decoded AAC
@@ -101,8 +107,9 @@ output; it never reuses an earlier album's gain or silently relaxes the ceiling.
 
 Artwork standard version 1 (`docs/ARTWORK_STANDARD.md`): WebP derivatives from
 supplied originals in their RGB pixel values (sRGB is expected for supplied
-artwork; embedded color profiles/metadata are stripped without color-managed ICC
-conversion), original aspect ratio preserved, no crop/stretch/recolor/upscale;
+artwork; embedded ICC profiles trigger an import warning and profiles/metadata
+are stripped without color-managed ICC conversion), original aspect ratio
+preserved, no crop/stretch/recolor/upscale;
 front cover capped around 1200 px longest side with smaller responsive
 variants (128/320/640) and optional back artwork capped around 1920 px. Originals
 stay outside the published site and are never modified. `19-22` retains its

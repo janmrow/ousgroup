@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 
 import { importAlbum, publishAlbum, VERIFICATION_CHECKS } from '../../tools/import-album.mjs';
+import { gainSearchPlan } from '../../tools/encode-audio.mjs';
 import { sha256File } from '../../tools/catalog.mjs';
 import { verifySiteCatalog } from '../../tools/verify-catalog.mjs';
 import {
@@ -37,7 +38,7 @@ function tempRoot(label) {
 
 // Fresh scenario: minimal published site (existing-1) + source album +
 // fake toolchain with the given source true peaks / encode behaviour.
-function scenario(label, { truePeaks = {}, encode = { mode: 'ok' }, sourceOverrides = {} } = {}) {
+function scenario(label, { truePeaks = {}, bitrates = {}, encode = { mode: 'ok' }, sourceOverrides = {}, artworkOverrides = {} } = {}) {
   const root = tempRoot(label);
   const { siteRoot, reportsDir } = writeMinimalSite(root);
   const sourceDir = join(root, 'source');
@@ -50,7 +51,9 @@ function scenario(label, { truePeaks = {}, encode = { mode: 'ok' }, sourceOverri
         sampleRate: 44100,
         channels: 2,
         duration: 2,
-        truePeakDb: truePeaks['01.wav'] ?? -2,
+        // `in` (not ??) so an explicit null = measured digital silence survives.
+        truePeakDb: '01.wav' in truePeaks ? truePeaks['01.wav'] : -2,
+        bitrateBps: bitrates['01.wav'],
       },
       '02.flac': {
         codec: 'flac',
@@ -58,12 +61,13 @@ function scenario(label, { truePeaks = {}, encode = { mode: 'ok' }, sourceOverri
         sampleRate: 48000,
         channels: 2,
         duration: 2,
-        truePeakDb: truePeaks['02.flac'] ?? -4,
+        truePeakDb: '02.flac' in truePeaks ? truePeaks['02.flac'] : -4,
+        bitrateBps: bitrates['02.flac'],
       },
     },
     artwork: {
-      'cover.png': { codec: 'png', width: 800, height: 600 },
-      'back.jpg': { codec: 'mjpeg', width: 1000, height: 500 },
+      'cover.png': { codec: 'png', width: 800, height: 600, ...artworkOverrides.cover },
+      'back.jpg': { codec: 'mjpeg', width: 1000, height: 500, ...artworkOverrides.back },
     },
     encode,
   });
@@ -176,6 +180,14 @@ test('successful import publishes album/catalog/report, applies the data-derived
   assert.equal(report.albumId, 'new-album');
   assert.equal(report.encoding.uniformGainDb, 0, 'quiet sources need no reduction; -3.7 must not be baked in');
   assert.equal(report.encoding.gainSearchAttempts, 1);
+  assert.equal(report.encoding.maxMeasuredBitrateBps, 280000);
+  assert.equal(report.encoding.lowBitrateWarningThresholdBps, 240000);
+  assert.equal(report.encoding.bitrateRangeBps, undefined, 'new reports use the two new fields, not the legacy range');
+  assert.ok(
+    VERIFICATION_CHECKS.every((check) => !/240\s*-\s*280/.test(check)),
+    'verification checks no longer claim a mandatory 240-280 kb/s band',
+  );
+  assert.ok(VERIFICATION_CHECKS.some((check) => /280/.test(check)), 'verification checks record the 280 kb/s upper safeguard');
   assert.deepEqual(report.verification.checks, [...VERIFICATION_CHECKS]);
   assert.equal(report.verification.passed, true);
   assert.deepEqual(
@@ -208,6 +220,56 @@ test('successful import publishes album/catalog/report, applies the data-derived
   );
 
   assert.deepEqual(snapshotTree(s.sourceDir), sourceBefore, 'source untouched by a successful import');
+  assertNoStaging(s.root);
+});
+
+test('gainSearchPlan treats measured digital silence (null) as below the ceiling and starts at 0 dB', () => {
+  const plan = gainSearchPlan(null);
+  assert.equal(plan.startSteps, 0);
+  assert.deepEqual(plan.candidates.slice(0, 3), [0, -0.1, -0.2]);
+  assert.equal(plan.candidates.at(-1), -12);
+});
+
+test('silence and very quiet sources publish at 0 dB gain: null true peaks, low measured bitrates recorded, low-bitrate warnings reported', () => {
+  const s = scenario('import-silence-quiet', {
+    truePeaks: { '01.wav': null, '02.flac': -73.9 },
+    bitrates: { '01.wav': 2109, '02.flac': 220000 },
+    encode: { mode: 'ok', overshootDb: 0 },
+  });
+
+  const result = withFakeTools(s.tools, () =>
+    importAlbum({ sourceDir: s.sourceDir, siteRoot: s.siteRoot, reportsDir: s.reportsDir, log: () => {} }),
+  );
+  assert.equal(result.report.encoding.uniformGainDb, 0, 'measured silence / -73.9 dBTP quiet must not trigger gain reduction');
+  assert.equal(result.report.encoding.gainSearchAttempts, 1);
+
+  const report = readJson(join(s.reportsDir, 'new-album.json'));
+  assert.equal(report.tracks[0].source.truePeakDb, null, 'track 01 source silence recorded as null');
+  assert.equal(report.tracks[0].output.truePeakDb, null, 'track 01 output silence recorded as null');
+  assert.ok(Number.isFinite(report.tracks[1].source.truePeakDb) && report.tracks[1].source.truePeakDb < -70, `track 02 quiet source peak finite via summary (got ${report.tracks[1].source.truePeakDb})`);
+  assert.ok(Number.isFinite(report.tracks[1].output.truePeakDb) && report.tracks[1].output.truePeakDb < -70);
+  assert.equal(report.tracks[0].output.bitrateBps, 2109, 'silence measured bitrate kept in the report');
+  assert.equal(report.tracks[1].output.bitrateBps, 220000, 'quiet-tone measured bitrate kept in the report');
+  assert.ok(
+    report.warnings.some((warning) => /bitrate/i.test(warning)),
+    'low measured bitrates produce a diagnostic warning in the report',
+  );
+  assert.deepEqual(verifySiteCatalog(s.siteRoot, { reportsDir: s.reportsDir }).errors, []);
+  assertNoStaging(s.root);
+});
+
+test('source artwork with an embedded ICC profile imports successfully with a warning in the report', () => {
+  const s = scenario('import-icc', {
+    artworkOverrides: { cover: { iccProfile: true, iccProfileBytes: 564 } },
+  });
+  const result = withFakeTools(s.tools, () =>
+    importAlbum({ sourceDir: s.sourceDir, siteRoot: s.siteRoot, reportsDir: s.reportsDir, log: () => {} }),
+  );
+  assert.ok(
+    result.report.warnings.some((warning) => /cover artwork carries an embedded ICC profile \(564 bytes\)/.test(warning)),
+    'embedded ICC profile warning is recorded in the report',
+  );
+  assert.deepEqual(verifySiteCatalog(s.siteRoot, { reportsDir: s.reportsDir }).errors, []);
   assertNoStaging(s.root);
 });
 

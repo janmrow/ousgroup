@@ -42,8 +42,13 @@ ambiguous mappings are rejected):
   consistency. Track identity is unambiguous across the catalog as
   `<album-id>` + track number `/` canonical file.
 - **Technical report** `reports/<id>.json`: `albumId`, `title`, `artist`,
-  `audioStandardVersion`, `toolVersions`, `encoding` (format/bitrate/ceiling/
-  uniform gain + attempts), per-track `source`/`output` measurements and SHA-256
+  `audioStandardVersion`, `toolVersions`, `encoding` (format, 256 kb/s encoder
+  target, 280 kb/s measured-bitrate upper safeguard, 240 kb/s diagnostic
+  low-bitrate warning threshold, True Peak ceiling, uniform gain + attempts;
+  historical reports may carry the legacy `bitrateRangeBps: [240000, 280000]`
+  field), per-track `source`/`output` measurements (`output.bitrateBps` is the
+  content-dependent measured average; `truePeakDb` is finite dBTP or explicit
+  `null` for measured digital silence) and SHA-256
   checksums (source checksum when the lossless master is available; output
   checksum always, verified against the published file by `verify:catalog`),
   `totals`, `artwork`, `verification` and `warnings`.
@@ -99,11 +104,17 @@ ambiguous mappings are rejected):
    existing release only with `--replace`), and rolls back/cleans up on any
    failure. It never commits, pushes, merges or deploys.
 6. **Inspect measurements and artwork results** in the report and staged/published
-   files: sample rate preserved (44.1/48 kHz), stereo, per-track bitrate/duration/
-   True Peak, applied uniform gain and attempts, warnings, cover/back dimensions
-   and aspect ratio, no unexpected changes. If valid output cannot meet the
-   standard, report the exact failure and propose the smallest reasonable
-   resolution; never bypass validation or silently relax the ceiling/format.
+   files: sample rate preserved (44.1/48 kHz), stereo, per-track measured
+   bitrate/duration/True Peak, applied uniform gain and attempts, warnings,
+   cover/back dimensions and aspect ratio, no unexpected changes. The 256 kb/s
+   encoder target is distinct from content-dependent measured output bitrate; a
+   measured bitrate below 240 kb/s is recorded with a diagnostic warning (normal
+   for low-complexity/quiet/silent material), not a failure. A `null` True Peak
+   means successfully measured digital silence (-inf dBTP), not a missing
+   measurement; ordinary/quiet material carries a finite dBTP. If valid output
+   cannot meet the actual format/codec/True Peak/upper-safeguard requirements,
+   report the exact failure and propose the smallest reasonable resolution; never
+   bypass validation or silently relax the ceiling/format.
 7. **Verify the complete catalog and audio:**
    ```bash
    npm run verify:catalog
@@ -171,9 +182,13 @@ already authorize.
 
 One authoritative report per release lives at `reports/<album-id>.json` (outside
 the public site). It records album ID/title/artist, audio standard version, FFmpeg
-/FFprobe versions, encoding metadata/gain attempts, source parameters, per-track
-source/output duration, bitrate, decoded True Peak, byte sizes and SHA-256 of
-output files (plus source master SHA-256 where supplied; the migrated `19-22`
-report omits source checksums because the original masters remain outside the
-repository), artwork manifest, verification checks and warnings. It does not
-contain absolute local paths, secrets or unnecessary source metadata.
+/FFprobe versions, encoding metadata/gain attempts (including the 256 kb/s encoder
+target, 280 kb/s measured-bitrate upper safeguard and 240 kb/s diagnostic warning
+threshold), source parameters, per-track source/output duration, measured bitrate,
+decoded True Peak (finite dBTP or explicit `null` for measured digital silence),
+byte sizes and SHA-256 of output files (plus source master SHA-256 where supplied;
+the migrated `19-22` report omits source checksums because the original masters
+remain outside the repository), artwork manifest, verification checks and
+warnings. It does not contain absolute local paths, secrets or unnecessary source
+metadata. Historical reports with `encoding.bitrateRangeBps: [240000, 280000]`
+remain valid as evidence without rewriting their measurements.

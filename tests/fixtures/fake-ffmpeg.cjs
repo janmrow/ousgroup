@@ -5,7 +5,9 @@
 // records per-output state (gain, tags, true peak) that the fake ffprobe
 // reads back, and appends every invocation as a JSON line to
 // $FAKE_TOOL_LOG. Behaviour is driven by $FAKE_TOOL_CONFIG:
-//   { sources: { "01.wav": {codec,container,sampleRate,channels,duration,truePeakDb} },
+//   { sources: { "01.wav": {codec,container,sampleRate,channels,duration,truePeakDb,bitrateBps} },
+//     (truePeakDb may be null = measured digital silence; bitrateBps is the
+//      measured stream bitrate the fake ffprobe reports for encoded output),
 //     encode: { mode: "ok"|"garbage"|"no-output"|"hot", overshootDb, alwaysHotDb } }
 // Real encoding/verification lives in tests/integration/ only.
 const fs = require('fs');
@@ -106,7 +108,22 @@ if (joined.includes('ebur128')) {
     }
     truePeakDb = source.truePeakDb;
   }
-  console.log(`lavfi.r128.true_peak=${Math.pow(10, truePeakDb / 20)}`);
+  // Mirror real FFmpeg 8.0.1 ebur128: metadata lines plus a summary block.
+  // Silence (null) and very quiet peaks round metadata to 0.000; the summary
+  // then carries -inf dBFS (silence) or the finite peak (quiet).
+  if (truePeakDb === null) {
+    console.log('lavfi.r128.true_peak=0.000');
+    console.log('True peak:');
+    console.log('  Peak:      -inf dBFS');
+  } else if (truePeakDb <= -60) {
+    console.log('lavfi.r128.true_peak=0.000');
+    console.log('True peak:');
+    console.log(`  Peak:      ${truePeakDb.toFixed(1)} dBFS`);
+  } else {
+    console.log(`lavfi.r128.true_peak=${Math.pow(10, truePeakDb / 20)}`);
+    console.log('True peak:');
+    console.log(`  Peak:      ${truePeakDb.toFixed(1)} dBFS`);
+  }
   process.exit(0);
 }
 
@@ -145,7 +162,9 @@ if (args.includes('-c:a')) {
   const truePeakDb =
     mode === 'hot'
       ? (encode.alwaysHotDb ?? 0)
-      : source.truePeakDb + gainDb + (encode.overshootDb || 0);
+      : source.truePeakDb === null
+        ? null
+        : source.truePeakDb + gainDb + (encode.overshootDb || 0);
   fs.writeFileSync(output, makeMp4Bytes(source.duration));
   const state = readState();
   state[path.basename(output)] = {
@@ -154,6 +173,7 @@ if (args.includes('-c:a')) {
     duration: source.duration,
     sampleRate: source.sampleRate,
     truePeakDb,
+    bitrateBps: source.bitrateBps ?? 256000,
     input: path.basename(input),
   };
   writeState(state);

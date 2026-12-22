@@ -28,7 +28,12 @@ import {
   validateTruePeak,
   verifyFastStart,
 } from '../../tools/verify-audio.mjs';
-import { sourceWarnings } from '../../tools/audio-policy.mjs';
+import {
+  bitrateWarnings,
+  formatTruePeakDb,
+  sourceWarnings,
+  validateMeasuredBitrate,
+} from '../../tools/audio-policy.mjs';
 
 const album = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../site/albums/19-22/album.json', import.meta.url)), 'utf8'),
@@ -63,7 +68,7 @@ function fixture(...chunks) {
   return file;
 }
 
-test('AUDIO_SPEC pins the version-1 contract: AAC-LC, mp4a in an M4A container, preserved 44100/48000 Hz stereo, 256000 target within 240000-280000 b/s, duration tolerance 0.001, true-peak ceiling -1.0 dBTP, 0.1 dB gain grid capped at 12 dB', () => {
+test('AUDIO_SPEC pins the version-1 contract: AAC-LC, mp4a in an M4A container, preserved 44100/48000 Hz stereo, 256000 target with 280000 measured-bitrate ceiling and 240000 low-bitrate warning threshold (no mandatory lower threshold), duration tolerance 0.001, true-peak ceiling -1.0 dBTP, 0.1 dB gain grid capped at 12 dB', () => {
   assert.equal(AUDIO_SPEC.version, 1);
   assert.equal(AUDIO_SPEC.codec, 'aac');
   assert.equal(AUDIO_SPEC.profile, 'LC');
@@ -75,8 +80,10 @@ test('AUDIO_SPEC pins the version-1 contract: AAC-LC, mp4a in an M4A container, 
   assert.equal(AUDIO_SPEC.sampleRate, undefined, 'no single fixed sample rate anymore (source rate is preserved)');
   assert.equal(AUDIO_SPEC.channels, 2);
   assert.equal(AUDIO_SPEC.targetBitrate, 256000);
-  assert.equal(AUDIO_SPEC.minBitrate, 240000);
-  assert.equal(AUDIO_SPEC.maxBitrate, 280000);
+  assert.equal(AUDIO_SPEC.maxMeasuredBitrate, 280000);
+  assert.equal(AUDIO_SPEC.lowBitrateWarningThreshold, 240000);
+  assert.equal(AUDIO_SPEC.minBitrate, undefined, 'measured AAC bitrate is content-dependent; no mandatory floor');
+  assert.equal(AUDIO_SPEC.maxBitrate, undefined, 'renamed to maxMeasuredBitrate');
   assert.equal(AUDIO_SPEC.durationTolerance, 0.001);
   assert.equal(AUDIO_SPEC.maxTruePeakDb, -1.0);
   assert.equal(AUDIO_SPEC.gainStepDb, 0.1);
@@ -197,6 +204,15 @@ test('validateAudioInfo accepts a valid probe fixture and reports each contract 
   const options = { album, track, sourceDuration: track.duration };
   assert.deepEqual(validateAudioInfo(validProbeInfo(), options), []);
 
+  // Content-dependent measured bitrates far below the 256 kb/s target are
+  // legitimate (pure tone ~220 kb/s, digital silence ~2 kb/s): only the
+  // 280000 b/s upper safeguard rejects, never a lower floor.
+  for (const bitrate of ['220000', '2109', '1']) {
+    const info = validProbeInfo();
+    info.streams[0].bit_rate = bitrate;
+    assert.deepEqual(validateAudioInfo(info, options), [], `measured bitrate ${bitrate} b/s is accepted`);
+  }
+
   const cases = [
     ['missing stream', (info) => { info.streams = []; }, /exactly one stream/i],
     ['multiple format streams', (info) => { info.format.nb_streams = 2; }, /exactly one stream/i],
@@ -208,8 +224,11 @@ test('validateAudioInfo accepts a valid probe fixture and reports each contract 
     ['wrong brand', (info) => { info.format.tags.major_brand = 'isom'; }, /major brand is/i],
     ['unsupported sample rate 22050', (info) => { info.streams[0].sample_rate = '22050'; }, /sample rate is/i],
     ['wrong channels', (info) => { info.streams[0].channels = 1; }, /channels is/i],
-    ['bitrate below band', (info) => { info.streams[0].bit_rate = '230000'; }, /bitrate/i],
-    ['bitrate above band', (info) => { info.streams[0].bit_rate = '290000'; }, /bitrate/i],
+    ['bitrate above the measured ceiling', (info) => { info.streams[0].bit_rate = '280001'; }, /bitrate/i],
+    ['zero bitrate', (info) => { info.streams[0].bit_rate = '0'; }, /bitrate/i],
+    ['negative bitrate', (info) => { info.streams[0].bit_rate = '-5'; }, /bitrate/i],
+    ['non-numeric bitrate', (info) => { info.streams[0].bit_rate = 'abc'; }, /bitrate/i],
+    ['missing bitrate', (info) => { delete info.streams[0].bit_rate; delete info.format.bit_rate; }, /bitrate/i],
     ['duration drift', (info) => { info.format.duration = '112.4205'; }, /duration/i],
     ['wrong tag', (info) => { info.streams[0].tags.title = 'Wrong'; }, /tag title/i],
   ];
@@ -256,52 +275,81 @@ function assertTruePeakDbClose(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: expected ${expected} dBTP, got ${actual}`);
 }
 
+// Real FFmpeg 8.0.1 ebur128 output: per-frame metadata lines plus a summary
+// block (`True peak:` / `  Peak:  <dB> dBFS`) on stderr. The measurement
+// combines stdout+stderr; both halves are required to certify a result.
+function truePeakOutput(metadataLines, summaryPeak) {
+  return [...metadataLines, 'True peak:', `  Peak:      ${summaryPeak} dBFS`].join('\n');
+}
+
 test('parseTruePeakOutput returns the cumulative maximum linear peak converted to dBTP, tolerating unrelated lines, CRLF/whitespace and scientific notation', () => {
   const peak = (value) => `lavfi.r128.true_peak=${value}`;
   const cases = [
-    ['single frame', `${peak(0.1)}\n`, -20],
-    ['leading zero placeholder frame', [peak(0), peak(0.5)].join('\n'), -6.020599913279624],
-    ['maximum is not the final frame', [peak(0.1), peak(0.5), peak(0.25)].join('\n'), -6.020599913279624],
-    ['maximum is the final frame', [peak(0.1), peak(0.25), peak(0.5)].join('\n'), -6.020599913279624],
-    ['unrelated lines, CRLF and whitespace around the value', 'frame:1024\r\nlavfi.r128.loudness=-23.0\r\nlavfi.r128.true_peak= 0.01 \r\nframe:2048\r\nlavfi.r128.true_peak=1e-3\r\n', -40],
-    ['scientific notation', peak('1e-1'), -20],
-    ['scientific notation with uppercase exponent', peak('1E-1'), -20],
-    ['small scientific value', peak('1e-3'), -60],
-    ['unity', peak(1), 0],
-    ['above unity', peak(2), 6.020599913279624],
-    ['ten times unity', peak(10), 20],
-    ['linear value at the -1.0 dBTP ceiling', peak('0.8912509381337456'), -1],
+    ['single frame', truePeakOutput([peak(0.1)], '-20.0'), -20],
+    ['leading zero placeholder frame, metadata wins over rounded summary', truePeakOutput([peak(0), peak(0.5)], '-6.0'), -6.020599913279624],
+    ['maximum is not the final frame', truePeakOutput([peak(0.1), peak(0.5), peak(0.25)], '-6.0'), -6.020599913279624],
+    ['maximum is the final frame', truePeakOutput([peak(0.1), peak(0.25), peak(0.5)], '-6.0'), -6.020599913279624],
+    ['zero frame after a nonzero frame keeps the maximum', truePeakOutput([peak(0.5), peak(0)], '-6.0'), -6.020599913279624],
+    ['unrelated lines, CRLF and whitespace around the value', `${truePeakOutput(['frame:1024\r', 'lavfi.r128.loudness=-23.0\r', 'lavfi.r128.true_peak= 0.01 \r', 'frame:2048\r', 'lavfi.r128.true_peak=1e-3\r'], '-40.0')}\r\n`, -40],
+    ['scientific notation', truePeakOutput([peak('1e-1')], '-20.0'), -20],
+    ['scientific notation with uppercase exponent', truePeakOutput([peak('1E-1')], '-20.0'), -20],
+    ['small scientific value', truePeakOutput([peak('1e-3')], '-60.0'), -60],
+    ['unity', truePeakOutput([peak(1)], '0.0'), 0],
+    ['above unity', truePeakOutput([peak(2)], '6.0'), 6.020599913279624],
+    ['ten times unity', truePeakOutput([peak(10)], '20.0'), 20],
+    ['linear value at the -1.0 dBTP ceiling', truePeakOutput([peak('0.8912509381337456')], '-1.0'), -1],
+    // FFmpeg rounds very quiet peaks to 0.000 in metadata; the finite
+    // summary value is the measurement then.
+    ['quiet audio, metadata rounded to zero falls back to summary', truePeakOutput([peak('0.000'), peak('0.000')], '-73.9'), -73.9],
+    ['quiet audio, single rounded-zero frame', truePeakOutput([peak('0.000')], '-73.9'), -73.9],
+    // Valid digital silence: all-zero metadata and a -inf summary is a
+    // successful measurement, represented as null (no finite log peak).
+    ['digital silence', truePeakOutput([peak('0.000'), peak('0.000')], '-inf'), null],
+    ['digital silence, single zero frame', truePeakOutput([peak(0)], '-inf'), null],
   ];
   for (const [label, output, expected] of cases) {
-    assertTruePeakDbClose(parseTruePeakOutput(output), expected, label);
+    const actual = parseTruePeakOutput(output);
+    if (expected === null) {
+      assert.equal(actual, null, `${label}: measured silence returns explicit null`);
+    } else {
+      assertTruePeakDbClose(actual, expected, label);
+    }
   }
 });
 
-test('parseTruePeakOutput rejects missing, malformed and non-positive measurements, even alongside a valid frame', () => {
+test('parseTruePeakOutput fails closed on missing/malformed/contradictory measurements, even alongside a valid frame', () => {
   const peak = (value) => `lavfi.r128.true_peak=${value}`;
   const valid = peak(0.5);
+  const withSummary = (lines) => truePeakOutput(lines, '-6.0');
   const cases = [
     ['empty output', ''],
     ['whitespace only', '  \n\r\n'],
-    ['unrelated lines only', 'frame:1024\nlavfi.r128.loudness=-23.0\n'],
-    ['empty value', peak('')],
-    ['empty value with whitespace', 'lavfi.r128.true_peak=   \r\n'],
-    ['non-numeric value', peak('abc')],
-    ['trailing garbage after the value', peak('0.5abc')],
-    ['NaN value', peak('NaN')],
-    ['Infinity value', peak('Infinity')],
-    ['negative Infinity value', peak('-Infinity')],
-    ['value overflowing to Infinity', peak('1e309')],
-    ['zero value', peak(0)],
-    ['zero decimal value', peak('0.000000')],
-    ['negative value', peak('-0.5')],
-    ['negative zero value', peak('-0')],
-    ['valid frame then empty value', `${valid}\n${peak('')}\n`],
-    ['valid frame then NaN value', `${valid}\n${peak('NaN')}\n`],
-    ['valid frame then Infinity value', `${valid}\n${peak('Infinity')}\n`],
-    ['valid frame then zero value', `${valid}\n${peak(0)}\n`],
-    ['valid frame then negative value', `${valid}\n${peak('-0.5')}\n`],
-    ['valid frame then non-numeric value', `${valid}\n${peak('abc')}\n`],
+    ['unrelated lines only, with summary', withSummary(['frame:1024', 'lavfi.r128.loudness=-23.0'])],
+    ['metadata only, missing summary', valid],
+    ['summary only, missing metadata', truePeakOutput([], '-20.0')],
+    ['silence summary only, missing metadata', truePeakOutput([], '-inf')],
+    ['summary header without a Peak line', `${valid}\nTrue peak:\n`],
+    ['malformed summary Peak value', truePeakOutput([valid], 'abc')],
+    ['empty summary Peak value', `${valid}\nTrue peak:\n  Peak:       dBFS\n`],
+    ['NaN summary Peak value', truePeakOutput([valid], 'NaN')],
+    ['+Infinity summary Peak value', truePeakOutput([valid], 'Infinity')],
+    ['multiple summary Peak blocks', `${valid}\nTrue peak:\n  Peak:      -6.0 dBFS\nTrue peak:\n  Peak:      -20.0 dBFS\n`],
+    ['nonzero metadata contradicts -inf summary', truePeakOutput([valid], '-inf')],
+    ['empty value', withSummary([peak('')])],
+    ['empty value with whitespace', withSummary(['lavfi.r128.true_peak=   '])],
+    ['non-numeric value', withSummary([peak('abc')])],
+    ['trailing garbage after the value', withSummary([peak('0.5abc')])],
+    ['NaN value', withSummary([peak('NaN')])],
+    ['Infinity value', withSummary([peak('Infinity')])],
+    ['negative Infinity value', withSummary([peak('-Infinity')])],
+    ['value overflowing to Infinity', withSummary([peak('1e309')])],
+    ['negative value', withSummary([peak('-0.5')])],
+    ['negative zero value', withSummary([peak('-0')])],
+    ['valid frame then empty value', withSummary([valid, peak('')])],
+    ['valid frame then NaN value', withSummary([valid, peak('NaN')])],
+    ['valid frame then Infinity value', withSummary([valid, peak('Infinity')])],
+    ['valid frame then negative value', withSummary([valid, peak('-0.5')])],
+    ['valid frame then non-numeric value', withSummary([valid, peak('abc')])],
     ['null output', null],
     ['undefined output', undefined],
     ['numeric output', 42],
@@ -311,10 +359,12 @@ test('parseTruePeakOutput rejects missing, malformed and non-positive measuremen
   }
 });
 
-test('validateTruePeak accepts finite peaks at or below the ceiling (exactly -1.0 dBTP by default) and rejects peaks above it', () => {
+test('validateTruePeak accepts finite peaks at or below the ceiling (exactly -1.0 dBTP by default), explicit null (measured digital silence), and rejects peaks above it', () => {
   for (const value of [-1.0, -1, -1.000001, -20, -60]) {
     assert.deepEqual(validateTruePeak(value), [], `${value} dBTP`);
   }
+  assert.deepEqual(validateTruePeak(null), [], 'null is a measured silence, within any ceiling');
+  assert.deepEqual(validateTruePeak(null, -3), []);
   for (const value of [-0.999999, -0.99, -0.3, 0, 4.2]) {
     const errors = validateTruePeak(value);
     assert.ok(errors.length > 0, `${value} dBTP should fail the default ceiling`);
@@ -331,13 +381,49 @@ test('validateTruePeak accepts finite peaks at or below the ceiling (exactly -1.
 });
 
 test('validateTruePeak rejects invalid measurements instead of silently passing them', () => {
-  const cases = [NaN, Infinity, -Infinity, null, undefined, '-2', 'peak', true, {}];
+  // null is the one non-number accepted (measured silence, above); missing
+  // or malformed measurements must still fail closed.
+  const cases = [NaN, Infinity, -Infinity, undefined, '-2', 'peak', true, {}];
   for (const value of cases) {
     const errors = validateTruePeak(value);
     assert.ok(errors.length > 0, `${String(value)} should fail`);
     assert.match(errors.join('; '), /true.?peak|dBTP/i, String(value));
   }
   assert.ok(validateTruePeak().length > 0);
+});
+
+test('formatTruePeakDb renders finite peaks and a clear silent representation for measured silence (null) without throwing', () => {
+  assert.match(formatTruePeakDb(-27.123), /-27\./);
+  assert.match(formatTruePeakDb(-1), /-1/);
+  const silent = formatTruePeakDb(null);
+  assert.equal(typeof silent, 'string');
+  assert.match(silent, /silence|silent|-inf/i, 'null renders as measured silence, not a number');
+});
+
+test('validateMeasuredBitrate (error-array contract, like validateTruePeak) accepts any finite positive bitrate up to 280000 and rejects invalid or above-ceiling values', () => {
+  for (const value of [1, 2109, 220000, 239999, 240000, 256000, 280000]) {
+    assert.deepEqual(validateMeasuredBitrate(value), [], `${value} b/s`);
+  }
+  for (const value of [0, -1, NaN, Infinity, -Infinity, null, undefined, '256000', {}, true, 280001]) {
+    const errors = validateMeasuredBitrate(value);
+    assert.ok(errors.length > 0, `${String(value)} should fail`);
+    assert.ok(errors.every((error) => typeof error === 'string' && error.length > 0), String(value));
+    assert.match(errors.join('; '), /bitrate/i, String(value));
+  }
+});
+
+test('bitrateWarnings warns diagnostically below 240000 b/s and stays silent at/above it or for invalid values', () => {
+  for (const value of [2109, 220000, 239999]) {
+    const warnings = bitrateWarnings(value);
+    assert.ok(warnings.length > 0, `${value} b/s should warn`);
+    assert.match(warnings.join('; '), /bitrate/i, `${value} b/s`);
+  }
+  for (const value of [240000, 256000, 280000]) {
+    assert.deepEqual(bitrateWarnings(value), [], `${value} b/s`);
+  }
+  for (const value of [0, -1, NaN, Infinity, null, undefined, '220000']) {
+    assert.deepEqual(bitrateWarnings(value), [], `${String(value)}: invalid values warn about nothing`);
+  }
 });
 
 function losslessInfo({ codec = 'pcm_s16le', container = 'wav', sampleRate = '44100', channels = 2 } = {}) {
@@ -391,17 +477,22 @@ test('validateGainDb pins the bounded search grid: 0 and -12.0 valid, off-grid/p
   }
 });
 
-test('validateFileSize accepts ~256 kb/s-sized files and rejects truncated/oversized/invalid sizes', () => {
-  // 2 s at 240-280 kb/s is 60-70 kB of audio; the check allows 0.8x-1.25x
-  // plus a 64 KiB container allowance, i.e. 48000-153036 bytes.
+test('validateFileSize keeps only the upper safeguard (280 kb/s based) and accepts legitimate silence/low-complexity sizes', () => {
+  // Upper cap for 2 s: ceil(2*280000/8*1.25 + 65536) = 153036 bytes.
   assert.deepEqual(validateFileSize(64000, 2), []);
-  assert.deepEqual(validateFileSize(48000, 2), []);
   assert.deepEqual(validateFileSize(153036, 2), []);
-  assert.match(validateFileSize(1000, 2).join('; '), /outside the expected/i);
-  assert.match(validateFileSize(153037, 2).join('; '), /outside the expected/i);
+  // No lower floor: a 4 s digital-silence M4A is 2527 bytes (~2 kb/s) and a
+  // pure tone encodes far below the 256 kb/s target; both must pass.
+  assert.deepEqual(validateFileSize(2527, 4), [], '4 s silence at ~2 kb/s measured');
+  assert.deepEqual(validateFileSize(1000, 2), [], 'tiny positive size is not rejected for low bitrate');
+  assert.match(validateFileSize(153037, 2).join('; '), /outside the expected|exceeds/i);
   assert.match(validateFileSize(0, 2).join('; '), /file size is invalid/i);
+  assert.match(validateFileSize(-5, 2).join('; '), /file size is invalid/i);
   assert.match(validateFileSize(NaN, 2).join('; '), /file size is invalid/i);
+  assert.match(validateFileSize(Infinity, 2).join('; '), /file size is invalid/i);
+  assert.match(validateFileSize('64000', 2).join('; '), /file size is invalid/i);
   assert.match(validateFileSize(64000, 0).join('; '), /cannot validate file size/i);
+  assert.match(validateFileSize(64000, NaN).join('; '), /cannot validate file size/i);
 });
 
 test('encodingArgs applies the uniform gain (0.0dB included, never a hard-coded value), AAC-LC 256k faststart ipod output and per-album Unicode tags', () => {
@@ -448,11 +539,14 @@ test('encodingArgs applies the uniform gain (0.0dB included, never a hard-coded 
 
 test('sourceWarnings (exported from audio-policy) warns only for finite source peaks above the ceiling, naming the track', () => {
   assert.deepEqual(sourceWarnings([{ number: 1, truePeakDb: -2 }, { number: 2, truePeakDb: -1.0 }]), []);
+  // Measured silence (null) is quiet, never a clipping warning.
+  assert.deepEqual(sourceWarnings([{ number: 1, truePeakDb: null }]), []);
   const warnings = sourceWarnings([
     { number: 1, truePeakDb: -0.3 },
     { number: 2, truePeakDb: 1.562 },
     { number: 3, truePeakDb: NaN },
     { number: 4, truePeakDb: 'hot' },
+    { number: 5, truePeakDb: null },
   ]);
   assert.equal(warnings.length, 2);
   assert.match(warnings[0], /Source master for track 01 peaks at -0\.300 dBTP/);

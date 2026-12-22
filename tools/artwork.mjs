@@ -36,7 +36,29 @@ export function probeSourceArtwork(sourcePath, label) {
   if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
     throw new Error(`${label}: invalid image dimensions ${stream.width}x${stream.height}`);
   }
-  return { width, height, codec: stream.codec_name };
+  const sideData = (info.frames ?? []).flatMap((frame) => frame?.side_data_list ?? []);
+  const icc = sideData.find((entry) => /^icc profile$/i.test(String(entry?.side_data_type ?? '')));
+  const iccProfileBytes = icc ? Number(icc.size) : null;
+  return {
+    width,
+    height,
+    codec: stream.codec_name,
+    iccProfileBytes: Number.isFinite(iccProfileBytes) ? iccProfileBytes : null,
+  };
+}
+
+export function artworkWarnings(analysis) {
+  const warnings = [];
+  for (const [kind, item] of [
+    ['cover', analysis?.cover],
+    ['back', analysis?.back],
+  ]) {
+    if (!item?.probe?.iccProfileBytes) continue;
+    warnings.push(
+      `Source ${kind} artwork carries an embedded ICC profile (${item.probe.iccProfileBytes} bytes); conversion preserves RGB values and strips profiles without color-managed conversion, so confirm the sRGB color-space assumption for this source manually.`,
+    );
+  }
+  return warnings;
 }
 
 function convertToWebp(sourcePath, outputPath, width, height) {

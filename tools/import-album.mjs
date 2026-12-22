@@ -18,7 +18,7 @@ import {
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { AUDIO_SPEC, pad2, sourceWarnings } from './audio-policy.mjs';
+import { AUDIO_SPEC, formatTruePeakDb, pad2, sourceWarnings } from './audio-policy.mjs';
 import {
   checkPublicationSize,
   loadSourceAlbum,
@@ -29,7 +29,11 @@ import {
   sha256File,
   validateCatalogDocument,
 } from './catalog.mjs';
-import { analyzeAlbumArtwork, prepareAlbumArtwork } from './artwork.mjs';
+import {
+  analyzeAlbumArtwork,
+  artworkWarnings,
+  prepareAlbumArtwork,
+} from './artwork.mjs';
 import { analyzeAlbumSources, encodeAlbumAudio } from './encode-audio.mjs';
 import {
   audioToolVersions,
@@ -47,7 +51,7 @@ export const VERIFICATION_CHECKS = Object.freeze([
   'exactly one audio stream',
   'stereo channels',
   'source sample rate preserved (44100 or 48000 Hz)',
-  'measured bitrate within 240-280 kb/s for 256 kb/s target',
+  'measured average bitrate positive, finite and <= 280 kb/s upper safeguard for 256 kb/s target',
   'duration within 0.001 s of the lossless source',
   'artist/album/track/title metadata tags',
   'fast-start layout (moov before mdat)',
@@ -152,7 +156,8 @@ export function buildAlbumReport({
       container: 'm4a',
       codecTag: AUDIO_SPEC.codecTag,
       targetBitrateBps: AUDIO_SPEC.targetBitrate,
-      bitrateRangeBps: [AUDIO_SPEC.minBitrate, AUDIO_SPEC.maxBitrate],
+      maxMeasuredBitrateBps: AUDIO_SPEC.maxMeasuredBitrate,
+      lowBitrateWarningThresholdBps: AUDIO_SPEC.lowBitrateWarningThreshold,
       truePeakCeilingDb: AUDIO_SPEC.maxTruePeakDb,
       uniformGainDb: encodedResult.gainDb,
       gainSearchAttempts: encodedResult.attempts,
@@ -335,7 +340,8 @@ function estimatePublication(album, analyzedSources, artworkAnalysis) {
   let audioBytes = 0;
   const files = [];
   for (const source of analyzedSources) {
-    const estimate = Math.ceil((source.duration * AUDIO_SPEC.maxBitrate) / 8) + 64 * 1024;
+    const estimate =
+      Math.ceil((source.duration * AUDIO_SPEC.maxMeasuredBitrate) / 8) + 64 * 1024;
     audioBytes += estimate;
     files.push({
       path: `albums/${album.id}/audio/${pad2(source.number)}.m4a`,
@@ -439,6 +445,7 @@ export function importAlbum({
   const toolVersions = audioToolVersions();
   const analyzedSources = analyzeAlbumSources(loaded.manifest, loaded.tracks);
   const artworkAnalysis = analyzeAlbumArtwork(loaded.artwork);
+  const artworkWarningList = artworkWarnings(artworkAnalysis);
   const clipWarnings = sourceWarnings(analyzedSources);
 
   const oldAlbumBytes = replace ? directoryBytes(albumDir) : 0;
@@ -450,7 +457,9 @@ export function importAlbum({
       `Projected publication exceeds GitHub Pages/Git size limits:\n- ${projectedSize.errors.join('\n- ')}`,
     );
   }
-  const preflightWarnings = [...new Set([...existingSite.warnings, ...projectedSize.warnings])];
+  const preflightWarnings = [
+    ...new Set([...existingSite.warnings, ...projectedSize.warnings, ...artworkWarningList]),
+  ];
 
   if (dryRun) {
     log('Dry run — no files written.');
@@ -467,7 +476,7 @@ export function importAlbum({
       log(
         `  - track ${pad2(source.number)} source: ${source.codec} ${source.sampleRate} Hz ` +
           `${source.channels} ch, ${source.duration.toFixed(6)} s, decoded true peak ` +
-          `${source.truePeakDb.toFixed(3)} dBTP, full decode OK`,
+          `${formatTruePeakDb(source.truePeakDb)}, full decode OK`,
       );
     }
     const cover = artworkAnalysis.cover;
@@ -551,6 +560,8 @@ export function importAlbum({
     const warnings = [
       ...clipWarnings,
       ...preflightWarnings,
+      ...(encodedResult.warnings ?? []),
+      ...(audioVerification.warnings ?? []),
       'Audible playback, perceptual quality, hardware support and network behavior are not listening-tested by the importer.',
     ];
     const report = buildAlbumReport({

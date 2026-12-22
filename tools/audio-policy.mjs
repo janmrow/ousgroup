@@ -12,8 +12,8 @@ export const AUDIO_SPEC = Object.freeze({
   sampleRates: Object.freeze([44100, 48000]),
   channels: 2,
   targetBitrate: 256000,
-  minBitrate: 240000,
-  maxBitrate: 280000,
+  maxMeasuredBitrate: 280000,
+  lowBitrateWarningThreshold: 240000,
   durationTolerance: 0.001,
   maxTruePeakDb: -1.0,
   gainStepDb: 0.1,
@@ -92,31 +92,138 @@ export function encodingArgs({ input, output, gainDb, album, track }) {
   ];
 }
 
+const TRUE_PEAK_METADATA_PREFIX = 'lavfi.r128.true_peak=';
+const DECIMAL_PATTERN = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+const SIGNED_DECIMAL_PATTERN = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function parseTruePeakSummary(lines) {
+  let summary = null;
+  for (let index = 0; index < lines.length; index += 1) {
+    if (lines[index].trim() !== 'True peak:') continue;
+    const peakLine = lines[index + 1]?.trim() ?? '';
+    const match = /^Peak:\s+(.+?)\s+dBFS$/.exec(peakLine);
+    if (!match) {
+      throw new Error(`Malformed true-peak summary: ${JSON.stringify(peakLine)}`);
+    }
+    if (summary !== null) throw new Error('Multiple true-peak summary measurements found');
+    const raw = match[1].trim();
+    if (/^-inf$/i.test(raw)) {
+      summary = { silence: true, db: null };
+      continue;
+    }
+    if (!SIGNED_DECIMAL_PATTERN.test(raw)) {
+      throw new Error(`Invalid true-peak summary value: ${JSON.stringify(raw)}`);
+    }
+    const db = Number(raw);
+    if (!Number.isFinite(db)) {
+      throw new Error(`Invalid true-peak summary value: ${JSON.stringify(raw)}`);
+    }
+    summary = { silence: false, db };
+  }
+  if (summary === null) throw new Error('No true-peak summary found in FFmpeg output');
+  return summary;
+}
+
 export function parseTruePeakOutput(output) {
+  if (typeof output !== 'string') {
+    throw new Error('No true-peak measurement found in FFmpeg output');
+  }
+  const lines = output.split(/\r?\n/);
   let maxLinear = 0;
-  let found = false;
-  for (const line of String(output ?? '').split(/\r?\n/)) {
+  let metadataSeen = false;
+  for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed.startsWith('lavfi.r128.true_peak=')) continue;
-    const raw = trimmed.slice('lavfi.r128.true_peak='.length).trim();
+    if (!trimmed.startsWith(TRUE_PEAK_METADATA_PREFIX)) continue;
+    const raw = trimmed.slice(TRUE_PEAK_METADATA_PREFIX.length).trim();
     const linear = Number(raw);
     if (
-      !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) ||
+      !DECIMAL_PATTERN.test(raw) ||
       !Number.isFinite(linear) ||
-      linear < 0 ||
-      (linear === 0 && found)
+      linear < 0
     ) {
       throw new Error(`Invalid true-peak measurement: ${JSON.stringify(raw)}`);
     }
-    // ebur128 emits a 0.000 placeholder on the first frame before measuring.
-    if (linear === 0) continue;
-    found = true;
+    metadataSeen = true;
     if (linear > maxLinear) maxLinear = linear;
   }
-  if (!found) throw new Error('No true-peak measurement found in FFmpeg output');
-  const truePeakDb = 20 * Math.log10(maxLinear);
-  if (!Number.isFinite(truePeakDb)) throw new Error('True-peak measurement is not finite');
-  return truePeakDb;
+  if (!metadataSeen) throw new Error('No true-peak measurement found in FFmpeg output');
+
+  const summary = parseTruePeakSummary(lines);
+  if (summary.silence) {
+    if (maxLinear > 0) {
+      throw new Error(
+        'Contradictory true-peak measurement: summary reports digital silence but frame peak is non-zero',
+      );
+    }
+    // Valid measured digital silence has no finite logarithmic peak value;
+    // null is the explicit JSON-safe report representation.
+    return null;
+  }
+  const summaryLinear = 10 ** (summary.db / 20);
+  if (!Number.isFinite(summaryLinear)) {
+    throw new Error(`Invalid true-peak summary value: ${String(summary.db)} dBFS`);
+  }
+  const tolerance = Math.max(0.001, summaryLinear * 0.02);
+  if (maxLinear > 0) {
+    if (Math.abs(maxLinear - summaryLinear) > tolerance) {
+      throw new Error(
+        `Contradictory true-peak measurements: frame peak ${maxLinear} linear vs summary ${summary.db} dBFS`,
+      );
+    }
+    const truePeakDb = 20 * Math.log10(maxLinear);
+    if (!Number.isFinite(truePeakDb)) {
+      throw new Error('True-peak measurement is not finite');
+    }
+    return truePeakDb;
+  }
+  // Metadata linear values are rounded to three decimals, so extremely quiet
+  // material can show all-zero frames while the summary still reports a finite
+  // true peak. Only accept that finite value when it is consistent with zero.
+  if (summaryLinear > 0.001) {
+    throw new Error(
+      `Contradictory true-peak measurements: all-zero frame peaks vs summary ${summary.db} dBFS`,
+    );
+  }
+  return summary.db;
+}
+
+export function isTruePeakMeasurement(value) {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+export function formatTruePeakDb(truePeakDb) {
+  if (truePeakDb === null) return '-inf dBTP (measured digital silence)';
+  if (typeof truePeakDb !== 'number' || !Number.isFinite(truePeakDb)) {
+    throw new Error(`Invalid true-peak measurement: ${String(truePeakDb)}`);
+  }
+  return `${truePeakDb.toFixed(3)} dBTP`;
+}
+
+export function validateMeasuredBitrate(bitrateBps) {
+  if (typeof bitrateBps !== 'number' || !Number.isFinite(bitrateBps) || bitrateBps <= 0) {
+    return [`measured bitrate is invalid: ${String(bitrateBps)}`];
+  }
+  if (bitrateBps > AUDIO_SPEC.maxMeasuredBitrate) {
+    return [
+      `measured bitrate ${bitrateBps} b/s exceeds the ${AUDIO_SPEC.maxMeasuredBitrate} b/s upper safeguard for the ${AUDIO_SPEC.targetBitrate} b/s encoder target`,
+    ];
+  }
+  return [];
+}
+
+export function bitrateWarnings(bitrateBps, label = '') {
+  if (
+    typeof bitrateBps !== 'number' ||
+    !Number.isFinite(bitrateBps) ||
+    bitrateBps <= 0 ||
+    bitrateBps >= AUDIO_SPEC.lowBitrateWarningThreshold
+  ) {
+    return [];
+  }
+  const prefix = label ? `${label}: ` : '';
+  return [
+    `${prefix}measured average bitrate ${(bitrateBps / 1000).toFixed(1)} kb/s is below the ${AUDIO_SPEC.lowBitrateWarningThreshold / 1000} kb/s diagnostic level for the ${AUDIO_SPEC.targetBitrate / 1000} kb/s encoder target; low-complexity or quiet material can legitimately encode below the target.`,
+  ];
 }
 
 export function sourceWarnings(sources) {
@@ -134,13 +241,13 @@ export function sourceWarnings(sources) {
 }
 
 export function validateTruePeak(truePeakDb, ceilingDb = AUDIO_SPEC.maxTruePeakDb) {
-  if (typeof truePeakDb !== 'number' || !Number.isFinite(truePeakDb)) {
-    return [`true peak measurement is invalid: ${String(truePeakDb)}`];
-  }
   if (typeof ceilingDb !== 'number' || !Number.isFinite(ceilingDb)) {
     return [`true peak ceiling is invalid: ${String(ceilingDb)}`];
   }
-  if (truePeakDb > ceilingDb) {
+  if (!isTruePeakMeasurement(truePeakDb)) {
+    return [`true peak measurement is invalid: ${String(truePeakDb)}`];
+  }
+  if (truePeakDb !== null && truePeakDb > ceilingDb) {
     return [`true peak ${truePeakDb} dBTP exceeds ${ceilingDb} dBTP ceiling`];
   }
   return [];
@@ -216,11 +323,15 @@ export function validateFileSize(fileBytes, duration) {
   if (!Number.isFinite(duration) || duration <= 0) {
     return [`cannot validate file size for duration ${String(duration)}`];
   }
-  const minBytes = Math.floor((duration * AUDIO_SPEC.minBitrate) / 8 * 0.8);
-  const maxBytes = Math.ceil((duration * AUDIO_SPEC.maxBitrate) / 8 * 1.25 + 65536);
-  if (fileBytes < minBytes || fileBytes > maxBytes) {
+  // Content-dependent AAC output has no mandatory lower bitrate floor, so
+  // only the upper size safeguard is enforced; structural/decoder checks catch
+  // truncated containers.
+  const maxBytes = Math.ceil(
+    (duration * AUDIO_SPEC.maxMeasuredBitrate) / 8 * 1.25 + 65536,
+  );
+  if (fileBytes > maxBytes) {
     return [
-      `file size ${fileBytes} B is outside the expected ${minBytes}-${maxBytes} B range for ${duration} s at ${AUDIO_SPEC.minBitrate}-${AUDIO_SPEC.maxBitrate} b/s`,
+      `file size ${fileBytes} B exceeds the ${maxBytes} B upper safeguard for ${duration} s at ${AUDIO_SPEC.maxMeasuredBitrate} b/s`,
     ];
   }
   return [];
@@ -273,15 +384,7 @@ export function validateAudioInfo(
   if (Number(stream.channels) !== AUDIO_SPEC.channels) {
     errors.push(`channels is ${stream.channels}, expected ${AUDIO_SPEC.channels}`);
   }
-  if (
-    !Number.isFinite(encodedBitrate) ||
-    encodedBitrate < AUDIO_SPEC.minBitrate ||
-    encodedBitrate > AUDIO_SPEC.maxBitrate
-  ) {
-    errors.push(
-      `bitrate ${encodedBitrate} b/s is outside ${AUDIO_SPEC.minBitrate}-${AUDIO_SPEC.maxBitrate} b/s`,
-    );
-  }
+  errors.push(...validateMeasuredBitrate(encodedBitrate));
   if (
     !Number.isFinite(encodedDuration) ||
     Math.abs(encodedDuration - sourceDuration) > AUDIO_SPEC.durationTolerance

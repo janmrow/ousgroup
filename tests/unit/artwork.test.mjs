@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { ARTWORK_SPEC, computeArtworkDerivatives } from '../../tools/artwork.mjs';
+import { ARTWORK_SPEC, artworkWarnings, computeArtworkDerivatives } from '../../tools/artwork.mjs';
 
 test('ARTWORK_SPEC pins cover max 1200, back max 1920, webp quality 82 and the 128/320/640 variant widths', () => {
   assert.equal(ARTWORK_SPEC.version, 1);
@@ -74,4 +74,16 @@ test('computeArtworkDerivatives rejects invalid dimensions and unknown kinds', (
     assert.throws(() => computeArtworkDerivatives(width, height), /Invalid artwork dimensions/, `${width}x${height}`);
   }
   assert.throws(() => computeArtworkDerivatives(100, 100, { kind: 'spine' }), /Unknown artwork kind/);
+});
+
+test('artworkWarnings warns only when a source probe reports an embedded ICC profile', () => {
+  assert.deepEqual(artworkWarnings({ cover: { probe: { iccProfileBytes: null } } }), []);
+  const warnings = artworkWarnings({
+    cover: { probe: { iccProfileBytes: 564 } },
+    back: { probe: { iccProfileBytes: 128 } },
+  });
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /cover artwork carries an embedded ICC profile \(564 bytes\)/);
+  assert.match(warnings[1], /back artwork carries an embedded ICC profile \(128 bytes\)/);
+  assert.ok(warnings.every((warning) => /sRGB color-space assumption/.test(warning)));
 });

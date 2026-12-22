@@ -1,12 +1,15 @@
 // Audio verification: FFmpeg/ffprobe probing, complete decoding, True Peak
 // measurement and canonical AAC/M4A checks. FFmpeg/ffprobe are required only
 // when this tool or the importer runs; npm test and the site never invoke them.
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  bitrateWarnings,
+  formatTruePeakDb,
+  pad2,
   parseTruePeakOutput,
   validateAudioInfo,
   validateTruePeak,
@@ -23,9 +26,12 @@ import {
 export {
   AUDIO_SPEC,
   LOSSLESS_SOURCE_CODECS,
+  bitrateWarnings,
   encodingArgs,
   expectedTags,
   formatGainDb,
+  formatTruePeakDb,
+  isTruePeakMeasurement,
   parseTruePeakOutput,
   sourceSummary,
   trackTitle,
@@ -33,30 +39,38 @@ export {
   validateFileSize,
   validateGainDb,
   validateLosslessSource,
+  validateMeasuredBitrate,
   validateTruePeak,
 } from './audio-policy.mjs';
 
-export function runAudioTool(command, args) {
-  try {
-    return execFileSync(command, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-      // ebur128 emits a true-peak metadata line per frame; long tracks can
-      // exceed Node's 1 MiB default while staying far below this bounded cap.
-      maxBuffer: 64 * 1024 * 1024,
-    }).trim();
-  } catch (error) {
-    if (error.code === 'ENOENT') {
+export function runAudioTool(command, args, { includeStderr = false } = {}) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    // ebur128 emits per-frame metadata/true-peak output; long tracks can
+    // exceed Node's 1 MiB default while staying far below this bounded cap.
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.error) {
+    if (result.error.code === 'ENOENT') {
       throw new Error(
         `${command} not found; install FFmpeg (ffmpeg and ffprobe) to encode or verify audio`,
       );
     }
-    if (error.code === 'ENOBUFS') {
+    if (result.error.code === 'ENOBUFS') {
       throw new Error(`${command} output exceeded the bounded 64 MiB capture limit`);
     }
-    const detail = String(error.stderr ?? '').trim().replace(/\s*\n\s*/g, ' | ') || error.message;
+    throw new Error(`${command} failed: ${result.error.message}`);
+  }
+  if (result.status !== 0) {
+    const detail =
+      String(result.stderr ?? '').trim().replace(/\s*\n\s*/g, ' | ') ||
+      `exit code ${String(result.status)}`;
     throw new Error(`${command} failed: ${detail}`);
   }
+  const stdout = String(result.stdout ?? '').trim();
+  if (!includeStderr) return stdout;
+  return `${stdout}\n${String(result.stderr ?? '')}`;
 }
 
 export function audioToolVersions() {
@@ -88,8 +102,10 @@ export function probeImage(file) {
     return JSON.parse(
       runAudioTool('ffprobe', [
         '-v', 'error',
+        '-show_frames',
+        '-read_intervals', '%+#1',
         '-show_entries',
-        'stream=codec_name,codec_type,width,height,pix_fmt:format=format_name,duration,size,nb_streams',
+        'stream=codec_name,codec_type,width,height,pix_fmt:frame=side_data_list:frame_tags=:format=format_name,duration,size,nb_streams',
         '-of', 'json',
         file,
       ]),
@@ -102,13 +118,17 @@ export function probeImage(file) {
 export function measureDecodedTruePeak(file) {
   try {
     return parseTruePeakOutput(
-      runAudioTool('ffmpeg', [
-        '-v', 'error', '-xerror', '-nostdin', '-i', file,
-        '-map', '0:a:0',
-        '-af',
-        'ebur128=peak=true:metadata=1,ametadata=mode=print:key=lavfi.r128.true_peak:file=-',
-        '-f', 'null', '-',
-      ]),
+      runAudioTool(
+        'ffmpeg',
+        [
+          '-hide_banner', '-nostats', '-v', 'info', '-xerror', '-nostdin', '-i', file,
+          '-map', '0:a:0',
+          '-af',
+          'ebur128=peak=true:metadata=1,ametadata=mode=print:key=lavfi.r128.true_peak:file=-',
+          '-f', 'null', '-',
+        ],
+        { includeStderr: true },
+      ),
     );
   } catch (error) {
     throw new Error(`${basename(file)}: ${error.message}`);
@@ -182,15 +202,17 @@ export function inspectEncodedAudio(
   }
   const format = info.format ?? {};
   const stream = info.streams?.[0] ?? {};
+  const bitrate = Number(stream.bit_rate ?? format.bit_rate);
   return {
     info,
     format,
     stream,
     duration: Number(format.duration),
-    bitrate: Number(stream.bit_rate ?? format.bit_rate),
+    bitrate,
     truePeakDb,
     bytes,
     errors,
+    warnings: bitrateWarnings(bitrate, track ? `track ${pad2(track.number)}` : ''),
     passesTruePeak: validateTruePeak(truePeakDb).length === 0,
   };
 }
@@ -211,12 +233,14 @@ export function verifyEncodedAudio(
     bitrate: result.bitrate,
     truePeakDb: result.truePeakDb,
     bytes: result.bytes,
+    warnings: result.warnings,
   };
 }
 
 export function verifyAlbumAudio(albumDir, album, log = console.log) {
   const root = resolveRealDirectory(albumDir, 'Album directory');
   const failures = [];
+  const warnings = [];
   let totalBytes = 0;
   let passed = 0;
   for (const track of album.tracks) {
@@ -231,16 +255,20 @@ export function verifyAlbumAudio(albumDir, album, log = console.log) {
       const result = verifyEncodedAudio(file, { album, track });
       totalBytes += result.bytes;
       passed += 1;
+      for (const warning of result.warnings) {
+        warnings.push(warning);
+        log(`WARNING: ${warning}`);
+      }
       log(
         `${album.id}/${track.src}: AAC-LC, ${result.stream.sample_rate} Hz, ` +
           `${result.stream.channels} ch, ${Math.round(result.bitrate / 1000)} kb/s, ` +
-          `${result.duration.toFixed(6)} s, true peak ${result.truePeakDb.toFixed(3)} dBTP, faststart OK`,
+          `${result.duration.toFixed(6)} s, true peak ${formatTruePeakDb(result.truePeakDb)}, faststart OK`,
       );
     } catch (error) {
       failures.push(error.message);
     }
   }
-  return { passed, failures, totalBytes };
+  return { passed, failures, warnings, totalBytes };
 }
 
 function loadProductionCatalog(siteRoot) {

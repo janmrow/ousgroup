@@ -51,6 +51,18 @@ if (joined.includes('width,height')) {
         },
       ],
       format: { format_name: artwork.codec || 'png', nb_streams: 1 },
+      // Optional embedded-ICC fixture (artwork.iccProfile: true): frames
+      // carry an ICC profile side-data entry, as ffprobe frame
+      // side_data_list reports it, for the sRGB-assumption warning.
+      frames: artwork.iccProfile
+        ? [
+            {
+              side_data_list: [
+                { side_data_type: 'ICC profile', name: 'icc', size: artwork.iccProfileBytes ?? 564 },
+              ],
+            },
+          ]
+        : [],
     }),
   );
   process.exit(0);
@@ -72,7 +84,7 @@ if (base.endsWith('.m4a')) {
           codec_tag_string: 'mp4a',
           sample_rate: String(entry.sampleRate),
           channels: 2,
-          bit_rate: '256000',
+          bit_rate: String(entry.bitrateBps ?? 256000),
           tags: entry.tags,
         },
       ],
@@ -80,7 +92,7 @@ if (base.endsWith('.m4a')) {
         format_name: 'mov,mp4,m4a,3gp,3g2,mj2',
         duration: String(entry.duration),
         nb_streams: 1,
-        bit_rate: '256000',
+        bit_rate: String(entry.bitrateBps ?? 256000),
         tags: { major_brand: 'M4A ', ...entry.tags },
       },
     }),

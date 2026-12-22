@@ -12,8 +12,15 @@ Every published track is exactly one file at `albums/<album-id>/audio/NN.m4a`
 
 - AAC-LC profile (`profile=LC`, FFmpeg `-profile:a aac_low`), codec tag `mp4a`.
 - M4A/MP4 container with major brand `M4A`.
-- 256 kb/s target (`-b:a 256k`); measured average stream bitrate must stay in the
-  accepted 240-280 kb/s band.
+- 256 kb/s encoding target (`-b:a 256k`). The target is the required encoder
+  configuration; measured average output bitrate is content-dependent, recorded
+  in the release report and not held to a mandatory lower band. Low-complexity,
+  quiet or silent material can legitimately measure well below 240 kb/s with the
+  same target (for example, a pure tone around 220 kb/s or digital silence around
+  2 kb/s). Measured output must be finite, positive and at or below the
+  **280 kb/s upper safeguard**; measured values below 240 kb/s produce a
+  diagnostic warning, never a rejection. Files are never padded or gain-inflated
+  to meet a size or bitrate target.
 - One audio stream only, stereo (2 channels).
 - Source sample rate preserved without resampling; supported rates are 44100 Hz
   and 48000 Hz.
@@ -21,9 +28,18 @@ Every published track is exactly one file at `albums/<album-id>/audio/NN.m4a`
 - Complete decode must succeed; duration must agree with the lossless source
   within 0.001 s; metadata tags `artist`, `album`, `track` (`N/total`) and `title`
   (with ` (Bonus Track)` when flagged) must match `album.json`.
-- Decoded True Peak at or below **-1.0 dBTP**, measured on the decoded AAC stream
-  with FFmpeg `ebur128=peak=true` (`lavfi.r128.true_peak`).
-- Physical file size sanity-checked against duration and the bitrate band.
+- Decoded True Peak at or below **-1.0 dBTP**, measured over the full decoded AAC
+  stream with FFmpeg `ebur128=peak=true` (per-frame metadata plus the summary
+  true-peak measurement). A finite peak is recorded in dBTP. Successfully
+  measured digital silence has no finite logarithmic peak value and is recorded
+  as the explicit JSON-safe value `truePeakDb: null` (meaning -inf dBTP);
+  missing, malformed, contradictory or failed True Peak measurements fail
+  validation rather than becoming zero. Extremely quiet material with a finite
+  measurement is recorded as a finite number.
+- Physical file size sanity-checked against duration and the 280 kb/s upper
+  safeguard, with no mandatory lower bitrate-derived size floor because valid
+  low-complexity output can be very small; MP4 structure and complete decoding
+  remain required.
 
 There is no quality selector, alternative delivery codec/container, lossless
 playback mode or codec fallback. AAC is lossy and is never described as lossless.
@@ -49,6 +65,9 @@ If decoded True Peak exceeds -1.0 dBTP, the only permitted correction is one
 uniform gain reduction applied identically to every track in that album, followed
 by re-encoding from the lossless sources. Do not reuse an earlier album's gain as
 a default. Relative track loudness, dynamics and stereo image are preserved.
+Measured digital silence (`null` true peak) is treated as below the ceiling and
+never triggers artificial gain or signal injection; an all-silent album receives
+0 dB gain.
 
 ### Uniform gain procedure (bounded)
 
@@ -79,11 +98,24 @@ verification; `npm test` and the runtime site never invoke them.
 
 - `npm run verify:audio` verifies every catalog album (or a given album ID / album
   directory): probe codec/profile/tag/container/stream count/sample rate/channels/
-  bitrate/duration/tags, full decode, fast-start layout, file size and decoded
-  True Peak using the shared policy.
+  measured bitrate/duration/tags, full decode, fast-start layout, file size and
+  decoded True Peak using the shared policy. Low measured bitrate warnings are
+  reported without failing; invalid measurements fail closed.
 - `npm run verify:catalog` is FFmpeg-free and checks metadata, file structure,
   basic MP4 (`ftyp`/M4A, `moov` before `mdat`, `mp4a` entry) and WebP integrity,
-  durations/sizes and publication limits. It cannot prove decodability or True
-  Peak; full audio verification remains part of import and release checks.
+  durations/sizes, report schema and publication limits. It cannot prove
+  decodability or True Peak; full audio verification remains part of import and
+  release checks.
 - Failed verification exits non-zero with actionable diagnostics and never
   publishes a partial album.
+
+### Report compatibility (standard version 1)
+
+New reports record `encoding.maxMeasuredBitrateBps` (280000),
+`encoding.lowBitrateWarningThresholdBps` (240000) and `targetBitrateBps`
+(256000); per-track `output.bitrateBps` is the content-dependent measured average
+and `truePeakDb` is a finite dBTP number or explicit `null` for measured digital
+silence. Existing historical reports using the earlier
+`encoding.bitrateRangeBps: [240000, 280000]` field and finite measurements remain
+valid without rewriting their evidence; the legacy lower bound is now only the
+diagnostic warning threshold.

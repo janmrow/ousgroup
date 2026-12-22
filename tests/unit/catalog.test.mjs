@@ -348,7 +348,10 @@ test('validateAlbumReport enforces the full report contract (placeholder, wrong 
     ['track verificationPassed false', (r) => { r.tracks[0].verificationPassed = false; }, /verificationPassed must be true/],
     ['source mono', (r) => { r.tracks[0].source.channels = 1; }, /source\.channels must be 2/],
     ['source bad sha256', (r) => { r.tracks[0].source.sha256 = 'nope'; }, /source\.sha256 must be a 64-char/],
-    ['wrong bitrateRangeBps', (r) => { r.encoding.bitrateRangeBps = [240000, 281000]; }, /bitrateRangeBps must be \[240000, 280000\]/],
+    ['wrong maxMeasuredBitrateBps', (r) => { r.encoding.maxMeasuredBitrateBps = 281000; }, /maxMeasuredBitrateBps/],
+    ['wrong lowBitrateWarningThresholdBps', (r) => { r.encoding.lowBitrateWarningThresholdBps = 239000; }, /lowBitrateWarningThresholdBps/],
+    ['no bitrate policy representation', (r) => { delete r.encoding.maxMeasuredBitrateBps; delete r.encoding.lowBitrateWarningThresholdBps; }, /maxMeasuredBitrateBps|bitrateRangeBps/],
+    ['wrong legacy bitrateRangeBps', (r) => { delete r.encoding.maxMeasuredBitrateBps; delete r.encoding.lowBitrateWarningThresholdBps; r.encoding.bitrateRangeBps = [240000, 281000]; }, /bitrateRangeBps/],
     ['fastStart false', (r) => { r.encoding.fastStart = false; }, /fastStart must be true/],
     ['missing metadataTags', (r) => { delete r.encoding.metadataTags; }, /metadataTags must list artist, album, track, title/],
     ['extra metadataTags', (r) => { r.encoding.metadataTags = [...r.encoding.metadataTags, 'extra']; }, /metadataTags must list artist, album, track, title/],
@@ -369,6 +372,50 @@ test('validateAlbumReport enforces the full report contract (placeholder, wrong 
     verifySiteCatalog(siteRoot, { reportsDir }).errors.join('\n'),
     /output\.sha256 does not match the published audio file/,
   );
+});
+
+test('validateAlbumReport corrected policy: low measured bitrates and null (silence) true peaks pass, invalid/missing/above-ceiling values fail; legacy and new encoding representations both accepted', () => {
+  const root = tempDir('report-policy');
+  const { reportsDir, albumDir, manifest } = writeMinimalSite(root);
+  const valid = JSON.parse(readFileSync(join(reportsDir, 'existing-1.json'), 'utf8'));
+  const check = (mutate) => {
+    const report = clone(valid);
+    mutate(report);
+    return validateAlbumReport(report, manifest, albumDir, 'reports/existing-1.json');
+  };
+
+  assert.deepEqual(check(() => {}), [], 'new representation from buildValidReport');
+  assert.deepEqual(
+    check((r) => {
+      delete r.encoding.maxMeasuredBitrateBps;
+      delete r.encoding.lowBitrateWarningThresholdBps;
+      r.encoding.bitrateRangeBps = [240000, 280000];
+    }),
+    [],
+    'exact legacy representation (as in reports/19-22.json) still passes',
+  );
+
+  for (const bitrate of [2109, 220000, 239999, 240000, 280000]) {
+    assert.deepEqual(check((r) => { r.tracks[0].output.bitrateBps = bitrate; }), [], `${bitrate} b/s measured`);
+  }
+  for (const [label, value] of [['zero', 0], ['negative', -1], ['above ceiling', 280001], ['NaN', NaN], ['string', '256000'], ['null', null]]) {
+    assert.match(check((r) => { r.tracks[0].output.bitrateBps = value; }).join('; '), /bitrateBps/, label);
+  }
+  assert.match(check((r) => { delete r.tracks[0].output.bitrateBps; }).join('; '), /bitrateBps/, 'missing bitrateBps');
+
+  assert.deepEqual(check((r) => { r.tracks[0].output.truePeakDb = null; }), [], 'output null = measured digital silence');
+  assert.deepEqual(check((r) => { r.tracks[0].source.truePeakDb = null; }), [], 'source null = measured digital silence');
+  assert.deepEqual(check((r) => { r.tracks[0].source.truePeakDb = 4.2; }), [], 'hot source peaks are warned about, not rejected');
+  assert.deepEqual(check((r) => { r.tracks[0].output.truePeakDb = -1.0; }), []);
+  for (const [label, value] of [['above ceiling', -0.99], ['NaN', NaN], ['string', '-3'], ['undefined', undefined]]) {
+    assert.match(check((r) => { r.tracks[0].output.truePeakDb = value; }).join('; '), /truePeakDb/, `output ${label}`);
+  }
+  assert.deepEqual(check((r) => { r.tracks[0].source.truePeakDb = -0.99; }), [], 'source finite peak above the output ceiling passes');
+  for (const [label, value] of [['NaN', NaN], ['string', '-3'], ['undefined', undefined]]) {
+    assert.match(check((r) => { r.tracks[0].source.truePeakDb = value; }).join('; '), /truePeakDb/, `source ${label}`);
+  }
+  assert.match(check((r) => { delete r.tracks[0].output.truePeakDb; }).join('; '), /truePeakDb/, 'missing output truePeakDb is not silence');
+  assert.match(check((r) => { delete r.tracks[0].source.truePeakDb; }).join('; '), /truePeakDb/, 'missing source truePeakDb is not silence');
 });
 
 test('verifySiteCatalog passes a temp site with two valid albums in catalog order', () => {
