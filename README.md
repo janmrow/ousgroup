@@ -37,6 +37,17 @@ Each output was verified with `ffprobe` and a full `ffmpeg` decode: AAC-LC (`pro
 `codec_tag_string=mp4a`), MPEG-4/M4A container, 44.1 kHz stereo, one audio stream only,
 matching tags, appropriate average bitrate (260–268 kb/s), duration within 0.001 s of the
 source after AAC delay/padding, and a valid fast-start layout (`moov` before `mdat`).
+The same checks are reusable independently of encoding via `tools/verify-audio.mjs`.
+
+An independent true-peak comparison against the supplied WAV masters (`ffmpeg ebur128`,
+FFmpeg 8.0.1) found that the sources themselves sit at −0.3 dBFS true peak for tracks
+01 and 03–09, +1.6 dBFS for track 02 (which already reaches 0 dBFS sample peak with
+flat-topped samples), and +0.3 dBFS for track 10. AAC reconstruction overshoots on the
+loudest material: encoded true peaks are 0.0 to +4.2 dBFS across the album (highest on
+track 08 at +4.2 dBFS, +4.5 dB above its source). This can clip at playback on some
+devices. The lossless masters and encoded assets were left unchanged; no remastering,
+gain change or re-encoding was performed, and audible clipping has not been listening-
+tested.
 
 | File | Bytes | Stream bitrate |
 |---|---:|---:|
@@ -65,10 +76,13 @@ Linux distributions, and modern Chrome, Safari, Edge and Firefox. AAC-LC is nati
 supported across these targets, but playback may depend on available system codecs in
 some Linux browser configurations. There is deliberately no legacy codec fallback.
 
-Automated checks run in Electron/Chromium only (Node.js 24.20.0, Cypress 15.21.2 /
-Electron 138 headless). They do not verify Safari, Firefox, Android, iOS or physical-device
-compatibility; audible playback, real network interruption and additional browsers remain
-manual release checks.
+The default `npm test` E2E run uses Electron 138 (headless Chromium). The same 24-test
+Cypress suite was also validated locally in Chrome for Testing 160 and Firefox 151 using
+already-installed browser binaries; CI still runs Electron only.
+Unverified here: Safari/WebKit, Edge, iOS/iPadOS, Android, Windows/macOS and physical
+devices, real network interruption, audible playback and system-codec availability on
+other machines. Those remain manual release checks; compatibility is expected from native
+AAC-LC support, not proven by Chromium/Firefox automation.
 
 Audio uses stable static URLs, native decoding and browser HTTP caching. Repeated playback
 may reuse cached responses, but retention and offline playback are not guaranteed; there is
@@ -79,7 +93,8 @@ the local server's `Cache-Control: no-cache` is dev-only.
 
 Requires Node.js 24 and npm. Run `npm ci`, then `npm start`, and open
 <http://127.0.0.1:4173/ousgroup/>. FFmpeg is not required for development, tests or
-playback. The local server serves only `site/` beneath `/ousgroup/`, supports HTTP byte
+playback; only the manual media tools (`tools/encode-audio.mjs`, `tools/verify-audio.mjs`)
+invoke it. The local server serves only `site/` beneath `/ousgroup/`, supports HTTP byte
 ranges (`206`/`Content-Range`) and returns `404` for missing or out-of-scope paths. Audio
 media type: `audio/mp4` (`.m4a`).
 
@@ -96,7 +111,8 @@ media type: `audio/mp4` (`.m4a`).
 - `site/index.html`, `site/styles.css`, `site/favicon.svg`, `site/artwork/` — static page,
   local SVG favicon and sRGB WebP front-cover derivatives (`back.png` is not embedded; its
   palette and rhythm guide the layout). `site/audio/` holds exactly ten `.m4a` files.
-- `tools/serve.mjs` — local static server; `tools/encode-audio.mjs` — manual media helper.
+- `tools/serve.mjs` — local static server; `tools/encode-audio.mjs` and
+  `tools/verify-audio.mjs` — manual media encode/verification tools.
 
 ## Tests
 
@@ -110,11 +126,12 @@ port 4173).
   errors/rejections, rapid switching, `sync()` reconciliation, error/retry without format
   fallback, local-server `audio/mp4` MIME and byte ranges, presence of exactly ten valid
   `.m4a` assets with MP4 fast-start layout, and absence of legacy delivery assets.
-- E2E tests play real AAC audio in Chromium: progress, pause/resume, seeking, track
-  switching and automatic progression, rapid switching and stale events, missing/invalid
-  audio recovery and explicit retry without requesting another format, legacy
-  `ousgroup.quality` isolation, removed quality controls, keyboard/pointer controls,
-  accessibility and mobile/desktop layouts. No audio request occurs before playback intent.
+- E2E tests play real AAC audio in Chromium and Firefox: progress, pause/resume, seeking,
+  track switching and automatic progression, rapid switching and stale events,
+  missing/invalid audio recovery and explicit retry without requesting another format,
+  legacy `ousgroup.quality` isolation, removed quality controls, HTTP Range/206 request
+  behavior, keyboard/pointer controls, accessibility and mobile/desktop layouts. No audio
+  request occurs before playback intent.
 - `node .opencode/check.mjs` validates the OpenCode harness configuration only.
 
 Local test readiness, remote CI and GitHub Pages deployment are separate states. Before a
@@ -133,7 +150,7 @@ For future albums, use one reproducible workflow:
 
 1. Put lossless WAV or FLAC masters in a directory outside the repository, named with a
    two-digit track prefix matching `site/album.js` (for example `01. Title.wav` or
-   `01.flac`). Sources must be stereo and match the durations in `album.js`.
+   `01.flac`). Sources must be 44.1 kHz stereo and match the durations in `album.js`.
 2. Run the helper with a separate output directory so committed files stay untouched and
    collision protection remains active:
 
@@ -142,13 +159,24 @@ For future albums, use one reproducible workflow:
    ```
 
    The helper requires FFmpeg/ffprobe only here. It validates lossless source format
-   (FLAC or 16/24/32-bit PCM WAV), stereo channels and duration; refuses to overwrite
+   (FLAC or 16/24/32-bit PCM WAV), 44.1 kHz stereo and duration; refuses to overwrite
    existing outputs or use the masters directory as output; encodes AAC-LC 256 kb/s `.m4a`
    with fast start and metadata from `album.js`; fully decodes and probes every output for
    codec/profile/container/sample rate/channels/bitrate/duration/tags/single stream;
    verifies `moov` precedes `mdat`; removes partial outputs on failure; and prints each
    file size and the total.
-3. Inspect the verified output, then copy the new `NN.m4a` files into `site/audio/` (and
+3. Independently verify candidate assets before publishing or copying them into
+   `site/audio/`:
+
+   ```sh
+   node tools/verify-audio.mjs /tmp/19-22-aac
+   ```
+
+   With no argument it verifies `site/audio/`. It requires FFmpeg/ffprobe, reuses the same
+   checks as the encoder, reports each mismatch with an actionable error and exits
+   non-zero on failure. `npm run verify:audio` is a shortcut for the default `site/audio/`
+   check; `npm test` never requires FFmpeg.
+4. Inspect the verified output, then copy the new `NN.m4a` files into `site/audio/` (and
    update `site/album.js` when adding an album or track). Never commit the masters or run
    FFmpeg during normal development, tests or deployment.
 
@@ -167,16 +195,27 @@ with `pages: write` and `id-token: write` deploys with `actions/deploy-pages@v5`
 screenshots are kept as a 7-day artifact only on failure.
 
 One-time setup: **Settings → Pages → Build and deployment → Source = GitHub Actions**.
-After a push-to-main deployment, check <https://janmrow.github.io/ousgroup/>: paths under
-`/ousgroup/`; `audio/01.m4a` served as `audio/mp4`; `Range: bytes=0-99` returns `206` with a
-consistent `Content-Range`; playback requests only `.m4a` files and works without a quality
-selector.
+Until this migration is merged and deployed, production still serves the previous
+generation assets, so the new `.m4a` URLs are not production-validated yet. After a
+push-to-main deployment, run this minimal smoke check on <https://janmrow.github.io/ousgroup/>:
+
+```sh
+curl -sI https://janmrow.github.io/ousgroup/audio/01.m4a
+curl -sI -H 'Range: bytes=0-99' https://janmrow.github.io/ousgroup/audio/01.m4a
+```
+
+Expect `200` with `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and the full length for
+the first request; `206` with `Content-Range: bytes 0-99/3708093` and `Content-Length: 100`
+for the second. In the browser network panel, playback should request only `.m4a` files
+(exactly ten assets exist), start without downloading each whole file first, seek within a
+track, and show no quality selector. Production MIME/range behavior was not verified in
+this environment because the current deployment predates this PR.
 
 Remaining manual release checks: audible playback and AAC-LC decoding on iOS/iPadOS 18+,
-Android 10+, macOS, Windows 10/11, mainstream Linux, and real Chrome/Safari/Edge/Firefox;
-autoplay gesture behavior; network interruption/error/retry; keyboard/focus, screen reader,
-200% zoom, safe areas, reduced motion and narrow/desktop layout; and GitHub Pages MIME,
-range and cache behavior.
+Android 10+, macOS, Windows 10/11, mainstream Linux, Safari and Edge; autoplay gesture
+behavior; network interruption/error/retry; keyboard/focus, screen reader, 200% zoom, safe
+areas, reduced motion and narrow/desktop layout; and GitHub Pages MIME, range and cache
+behavior.
 
 ## OpenCode harness
 

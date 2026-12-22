@@ -51,5 +51,6 @@ and be able to start listening without an account.
   Windows 10/11, mainstream Linux, Chrome, Safari, Edge, Firefox) and real network
   interruption still need manual confirmation before treating the release as verified on
   hardware. AAC-LC playback may depend on available system codecs in some Linux browser
-  configurations; no legacy codec fallback is provided. Automated tests run in
-  Electron/Chromium only.
+  configurations; no legacy codec fallback is provided. Automated CI tests run in
+  Electron/Chromium only; the Cypress suite was also validated locally in Chrome 160 and
+  Firefox 151, while Safari, Edge, mobile and physical devices remain unverified.
