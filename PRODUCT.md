@@ -18,9 +18,10 @@ and be able to start listening without an account.
 - `19:22` is the album title, not a duration or elapsed-time display.
 - Supplied release materials contain ten WAV masters, `front.png`, `back.png` and
   `Tracklista.txt`; the web release delivers each track once as AAC-LC 256 kb/s in an
-  MPEG-4 audio container (`audio/NN.m4a`, `audio/mp4`, `mp4a.40.2`) derived from verified
-  lossless masters, plus sRGB WebP derivatives of the front artwork. There are no MP3, Ogg
-  Opus or FLAC delivery assets.
+  MPEG-4 audio container (`audio/NN.m4a`, `audio/mp4`, `mp4a.40.2`) derived directly from
+  the original lossless WAV masters with a single uniform −3.7 dB gain reduction and
+  verified decoded True Peak ≤ −1.0 dBTP, plus sRGB WebP derivatives of the front
+  artwork. There are no MP3, Ogg Opus or FLAC delivery assets.
 - Listeners get one canonical high-quality audio source per track and make no decision
   about quality or format. There is no quality selector, lossless playback mode, format
   prioritization, codec fallback, pending quality change, quality preference persistence

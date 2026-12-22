@@ -19,56 +19,71 @@ AAC-LC at 256 kb/s was chosen for high-quality music playback with broad native 
 modern browsers and devices, reasonable asset size and one simple source path per track.
 AAC is lossy and is never advertised as lossless.
 
-All ten tracks were encoded from the verified lossless FLAC assets that were previously in
-`site/audio/` (originally derived from the supplied WAV masters; never from MP3 or Opus).
-The recordings were not normalized, remastered, resampled, gain-adjusted or truncated:
-sample rate stays 44.1 kHz, channels stay stereo, and title/artist/album/track metadata is
-preserved. Encoding used FFmpeg 8.0.1 with the native AAC encoder:
+All ten tracks were encoded directly from the originally supplied lossless 44.1 kHz
+16-bit stereo WAV masters (never from the earlier FLAC, MP3 or Ogg Opus delivery assets).
+A single uniform **−3.7 dB** gain reduction (`volume=-3.7dB`) was applied to every source
+before encoding to keep decoded AAC True Peak at or below **−1.0 dBTP**. The same gain is
+used on every track, preserving relative loudness, dynamics and stereo image; there is no
+compression, limiting, equalization, per-track normalization, restoration or remastering,
+and the original masters were never modified. Sample rate, channels, duration and
+title/artist/album/track metadata are preserved. Encoding used FFmpeg 8.0.1 with the
+native AAC encoder:
 
 ```sh
-ffmpeg -i input.flac -map 0:a:0 -map_metadata -1 -map_chapters -1 \
+ffmpeg -i input.wav -map 0:a:0 -map_metadata -1 -map_chapters -1 \
+  -af volume=-3.7dB \
   -c:a aac -profile:a aac_low -b:a 256k \
   -movflags +faststart -fflags +bitexact \
   -metadata artist="Tech" -metadata album="19:22" \
   -metadata track="N/10" -metadata title="..." -f ipod output.m4a
 ```
 
+The uniform gain was determined empirically from the decoded outputs on a 0.1 dB grid
+starting at the −2.6 dB minimum needed to bring the clipped track 02 source below
+−1.0 dBTP; −3.7 dB was the smallest step where all ten tracks passed. (AAC quantization
+is not monotonic at this precision: neighbouring −3.6 dB and −3.8 dB settings produced
+overshoot above the ceiling on tracks 02/04 and 08 respectively.) Re-running the helper
+with FFmpeg 8.0.1 is deterministic and reproduces byte-identical files.
+
 Each output was verified with `ffprobe` and a full `ffmpeg` decode: AAC-LC (`profile=LC`,
 `codec_tag_string=mp4a`), MPEG-4/M4A container, 44.1 kHz stereo, one audio stream only,
-matching tags, average stream bitrate 260–268 kb/s (the reusable verifier accepts
-240–280 kb/s), duration within 0.001 s of the source after AAC delay/padding, and a valid
-fast-start layout (`moov` before `mdat`). The same checks are reusable independently of
-encoding via `tools/verify-audio.mjs`.
+matching tags, average stream bitrate 259–267 kb/s (the reusable verifier accepts
+240–280 kb/s), duration within 0.001 s of the source after AAC delay/padding, decoded
+True Peak ≤ −1.0 dBTP, and a valid fast-start layout (`moov` before `mdat`). True Peak is
+measured with FFmpeg `ebur128=peak=true` metadata over the full decoded stream
+(`lavfi.r128.true_peak`; peak linear values converted to dBTP). A missing, malformed or
+non-finite measurement fails verification rather than passing silently. The same checks
+are reusable independently of encoding via `tools/verify-audio.mjs`.
 
-An independent true-peak comparison against the supplied WAV masters (`ffmpeg ebur128`,
-FFmpeg 8.0.1) found that the sources themselves sit at −0.3 dBFS true peak for tracks
-01 and 03–09, +1.6 dBFS for track 02 (which already reaches 0 dBFS sample peak with
-flat-topped samples), and +0.3 dBFS for track 10. AAC reconstruction overshoots on the
-loudest material: encoded true peaks are 0.0 to +4.2 dBFS across the album (highest on
-track 08 at +4.2 dBFS, +4.5 dB above its source). This can clip at playback on some
-devices. The lossless masters and encoded assets were left unchanged; no remastering,
-gain change or re-encoding was performed, and audible clipping has not been listening-
-tested.
+The original masters themselves already carry intersample/clipped peaks: tracks 01 and
+03–09 sit near −0.3 dBTP, track 10 at +0.341 dBTP, and track 02 reaches +1.562 dBTP with
+0 dBFS sample peak and flat-topped samples. The previous AAC encodes
+overshot to between +0.026 and +4.185 dBTP (highest on track 08, +4.185 dBTP, +4.49 dB
+above its source). The corrected AAC assets measure −3.504 to −1.210 dBTP, with the
+highest value on track 07 at −1.210 dBTP. The uniform gain reduces the risk of additional
+decoder/output clipping without repairing clipping already baked into the masters;
+perceptual quality and audible clipping have not been listening-tested.
 
-| File | Bytes | Stream bitrate |
-|---|---:|---:|
-| `site/audio/01.m4a` | 3,708,093 | 262 kb/s |
-| `site/audio/02.m4a` | 10,202,350 | 260 kb/s |
-| `site/audio/03.m4a` | 7,075,433 | 267 kb/s |
-| `site/audio/04.m4a` | 9,375,869 | 267 kb/s |
-| `site/audio/05.m4a` | 5,967,673 | 268 kb/s |
-| `site/audio/06.m4a` | 5,272,013 | 262 kb/s |
-| `site/audio/07.m4a` | 9,022,045 | 268 kb/s |
-| `site/audio/08.m4a` | 8,754,456 | 266 kb/s |
-| `site/audio/09.m4a` | 7,260,885 | 262 kb/s |
-| `site/audio/10.m4a` | 7,046,027 | 261 kb/s |
-| **Total (10 files)** | **73,684,844** | **265.9 kb/s avg** |
+| File | Bytes | Stream bitrate | Source TP | Previous AAC TP | Corrected AAC TP |
+|---|---:|---:|---:|---:|---:|
+| `site/audio/01.m4a` | 3,706,642 | 262 kb/s | −0.300 | +0.026 | −3.504 |
+| `site/audio/02.m4a` | 10,170,226 | 260 kb/s | +1.562 | +1.540 | −1.473 |
+| `site/audio/03.m4a` | 7,071,465 | 267 kb/s | −0.300 | +0.214 | −3.173 |
+| `site/audio/04.m4a` | 9,310,801 | 265 kb/s | −0.300 | +2.715 | −1.260 |
+| `site/audio/05.m4a` | 5,907,715 | 265 kb/s | −0.300 | +0.366 | −3.312 |
+| `site/audio/06.m4a` | 5,229,240 | 259 kb/s | −0.300 | +0.155 | −3.024 |
+| `site/audio/07.m4a` | 8,942,704 | 265 kb/s | −0.291 | +2.083 | −1.210 |
+| `site/audio/08.m4a` | 8,718,690 | 265 kb/s | −0.300 | +4.185 | −1.556 |
+| `site/audio/09.m4a` | 7,250,171 | 262 kb/s | −0.300 | +1.452 | −2.372 |
+| `site/audio/10.m4a` | 7,047,980 | 261 kb/s | +0.341 | +0.522 | −2.781 |
+| **Total (10 files)** | **73,355,634** | **264.7 kb/s avg** | | | |
 
-Before migration, `site/audio/` held 30 files: MP3 88,695,003 bytes + Ogg Opus 43,056,008
-bytes + FLAC 224,709,501 bytes = 356,460,512 bytes. The new AAC delivery is 73,684,844
-bytes, a reduction of 282,775,668 bytes (~79.3%). The whole `site/` artifact shrank from
-356,697,697 bytes to 73,913,180 bytes (~73.9 MB decimal / 70.5 MiB), within GitHub Pages
-limits (1 GB site, 100 MiB per file).
+True Peak values are dBTP (FFmpeg `ebur128` reports the same true-peak quantity labelled
+dBFS). Before migration, `site/audio/` held 30 files: MP3 88,695,003 bytes + Ogg Opus
+43,056,008 bytes + FLAC 224,709,501 bytes = 356,460,512 bytes. The new AAC delivery is
+73,355,634 bytes, a reduction of 283,104,878 bytes (~79.4%). The whole `site/` artifact is
+73,584,185 bytes (~73.6 MB decimal / 70.2 MiB), within GitHub Pages limits (1 GB site,
+100 MiB per file).
 
 ### Compatibility and limitations
 
@@ -161,11 +176,13 @@ For future albums, use one reproducible workflow:
 
    The helper requires FFmpeg/ffprobe only here. It validates lossless source format
    (FLAC or 16/24/32-bit PCM WAV), 44.1 kHz stereo and duration; refuses to overwrite
-   existing outputs or use the masters directory as output; encodes AAC-LC 256 kb/s `.m4a`
-   with fast start and metadata from `album.js`; fully decodes and probes every output for
-   codec/profile/container/sample rate/channels/bitrate/duration/tags/single stream;
-   verifies `moov` precedes `mdat`; removes partial outputs on failure; and prints each
-   file size and the total.
+   existing outputs or use the masters directory as output; applies the album's uniform
+   −3.7 dB gain (`UNIFORM_GAIN_DB` in `tools/encode-audio.mjs`, re-evaluate for different
+   masters); encodes AAC-LC 256 kb/s `.m4a` with fast start and metadata from `album.js`;
+   fully decodes and probes every output for codec/profile/container/sample rate/channels/
+   bitrate/duration/tags/single stream and decoded True Peak ≤ −1.0 dBTP; verifies `moov`
+   precedes `mdat`; removes partial outputs on failure; and prints each file size, True
+   Peak and the total.
 3. Independently verify candidate assets before publishing or copying them into
    `site/audio/`:
 
@@ -181,11 +198,12 @@ For future albums, use one reproducible workflow:
    update `site/album.js` when adding an album or track). Never commit the masters or run
    FFmpeg during normal development, tests or deployment.
 
-For this migration, the ten previously verified lossless FLAC assets were used as the
-encoding source; all replacement `.m4a` files were generated and validated before the old
-MP3, Ogg Opus and FLAC delivery assets were removed from the current tree. Front artwork
-derivatives are WebP quality 82 from the supplied sRGB 4096×4096 PNG (metadata stripped,
-ImageMagick 7.1.2), about 4–113 KB each.
+For this migration, the ten originally supplied lossless WAV masters were used directly
+as the encoding source with the uniform −3.7 dB gain; all replacement `.m4a` files were
+generated in a temporary directory and passed verification before the old MP3, Ogg Opus
+and FLAC delivery assets were removed from the current tree. Front artwork derivatives are
+WebP quality 82 from the supplied sRGB 4096×4096 PNG (metadata stripped, ImageMagick
+7.1.2), about 4–113 KB each.
 
 ## Deployment
 
@@ -205,18 +223,20 @@ curl -sI https://janmrow.github.io/ousgroup/audio/01.m4a
 curl -sI -H 'Range: bytes=0-99' https://janmrow.github.io/ousgroup/audio/01.m4a
 ```
 
-Expect `200` with `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and the full length for
-the first request; `206` with `Content-Range: bytes 0-99/3708093` and `Content-Length: 100`
-for the second. In the browser network panel, playback should request only `.m4a` files
-(exactly ten assets exist), start without downloading each whole file first, seek within a
-track, and show no quality selector. Production MIME/range behavior was not verified in
-this environment because the current deployment predates this PR.
+Expect `200` with `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and length `3706642`
+for the first request; `206` with `Content-Range: bytes 0-99/3706642` and
+`Content-Length: 100` for the second. In the browser network panel, playback should request
+only `.m4a` files (exactly ten assets exist), start without downloading each whole file
+first, seek within a track, and show no quality selector. Production MIME/range behavior
+was not verified in this environment because the current deployment predates this PR.
 
 Remaining manual release checks: audible playback and AAC-LC decoding on iOS/iPadOS 18+,
 Android 10+, macOS, Windows 10/11, mainstream Linux, Safari and Edge; autoplay gesture
 behavior; network interruption/error/retry; keyboard/focus, screen reader, 200% zoom, safe
 areas, reduced motion and narrow/desktop layout; and GitHub Pages MIME, range and cache
-behavior.
+behavior. True Peak values were measured with FFmpeg 8.0.1 `ebur128`; other meters or
+encoder versions may report slightly different values, and clipping already present in
+the source masters remains.
 
 ## OpenCode harness
 
