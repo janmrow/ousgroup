@@ -25,6 +25,7 @@
   "policies": [
     { "action": "provider.use", "resource": "*", "effect": "deny" },
     { "action": "provider.use", "resource": "opencode-go", "effect": "allow" },
+
     { "action": "tool.use", "resource": "read:*.env", "effect": "deny" },
     { "action": "tool.use", "resource": "read:*.env.*", "effect": "deny" },
     { "action": "tool.use", "resource": "read:*.env.example", "effect": "allow" },
@@ -35,6 +36,24 @@
     { "action": "tool.use", "resource": "edit:*.env.example", "effect": "allow" },
     { "action": "tool.use", "resource": "edit:*auth.json", "effect": "deny" },
     { "action": "tool.use", "resource": "edit:*.pem", "effect": "deny" },
+
+    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:doas *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:su *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:pkexec *", "effect": "deny" },
+
+    { "action": "tool.use", "resource": "shell:rm -rf / *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:rm -fr / *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:rm -rf ~*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:rm -rf $HOME*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:mkfs*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:dd *of=/dev/*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:shutdown *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:reboot *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:poweroff *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git reset --hard *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git clean *", "effect": "deny" },
+
     { "action": "tool.use", "resource": "shell:git push *--force*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push -f*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push -uf*", "effect": "deny" },
@@ -42,8 +61,7 @@
     { "action": "tool.use", "resource": "shell:git push * -f*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push * -uf*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push * -df*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git push +*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git push * +*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *+*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push main", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push * main", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push * main *", "effect": "deny" },
@@ -53,18 +71,13 @@
     { "action": "tool.use", "resource": "shell:git push *refs/heads/main *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push *--mirror*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push *--all*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:gh pr merge *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git reset --hard *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git clean *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git diff *--out*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git log *--out*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git show *--out*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git *--ext-diff*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git *--textconv*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:git *--no-index*", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:sudo *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:doas *", "effect": "deny" },
-    { "action": "tool.use", "resource": "shell:su *", "effect": "deny" }
+    { "action": "tool.use", "resource": "shell:git push *--delete*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push *--prune*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push -d*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * -d*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git push * :*", "effect": "deny" },
+
+    { "action": "tool.use", "resource": "shell:gh pr merge *", "effect": "deny" }
   ],
   "permissions": [
     { "action": "*", "resource": "*", "effect": "deny" },
@@ -80,7 +93,9 @@
     { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
     { "action": "shell", "resource": "git rev-list *", "effect": "allow" },
     { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
-    { "action": "shell", "resource": "git remote -v", "effect": "allow" }
+    { "action": "shell", "resource": "git remote -v", "effect": "allow" },
+    { "action": "shell", "resource": "*>*", "effect": "deny" },
+    { "action": "shell", "resource": "*<*", "effect": "deny" }
   ],
   "agents": {
     "build": { "disabled": true },
@@ -90,68 +105,16 @@
     "developer": {
       "mode": "primary",
       "model": "opencode-go/deepseek-v4.1-flash#max",
-      "description": "Own the milestone, production changes, integration and Git. Load ponytail for code and impeccable-ousgroup for UI. Delegate per AGENTS.md. Verify before reporting.",
+      "description": "Own the task from requirements to an open pull request. Load ponytail for code and impeccable-ousgroup for UI. Delegate per AGENTS.md. Verify and report evidence.",
       "permissions": [
-        { "action": "edit", "resource": "*", "effect": "allow" },
-        { "action": "question", "resource": "*", "effect": "allow" },
+        { "action": "*", "resource": "*", "effect": "allow" },
+        { "action": "skill", "resource": "*", "effect": "deny" },
         { "action": "skill", "resource": "ponytail", "effect": "allow" },
         { "action": "skill", "resource": "impeccable-ousgroup", "effect": "allow" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
         { "action": "subagent", "resource": "tester", "effect": "allow" },
         { "action": "subagent", "resource": "reviewer", "effect": "allow" },
-        { "action": "subagent", "resource": "ux", "effect": "allow" },
-        { "action": "external_directory", "resource": "*", "effect": "ask" },
-        { "action": "webfetch", "resource": "*", "effect": "ask" },
-        { "action": "webfetch", "resource": "https://*", "effect": "allow" },
-        { "action": "shell", "resource": "*", "effect": "ask" },
-        { "action": "shell", "resource": "git status *", "effect": "allow" },
-        { "action": "shell", "resource": "git diff *", "effect": "allow" },
-        { "action": "shell", "resource": "git log *", "effect": "allow" },
-        { "action": "shell", "resource": "git show *", "effect": "allow" },
-        { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
-        { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
-        { "action": "shell", "resource": "git merge-base *", "effect": "allow" },
-        { "action": "shell", "resource": "git rev-list *", "effect": "allow" },
-        { "action": "shell", "resource": "git branch --show-current", "effect": "allow" },
-        { "action": "shell", "resource": "git remote -v", "effect": "allow" },
-        { "action": "shell", "resource": "git add *", "effect": "allow" },
-        { "action": "shell", "resource": "git commit *", "effect": "allow" },
-        { "action": "shell", "resource": "git switch -c *", "effect": "allow" },
-        { "action": "shell", "resource": "git switch --create *", "effect": "allow" },
-        { "action": "shell", "resource": "git checkout -b *", "effect": "allow" },
-        { "action": "shell", "resource": "git merge --ff-only *", "effect": "allow" },
-        { "action": "shell", "resource": "git fetch origin", "effect": "allow" },
-        { "action": "shell", "resource": "node .opencode/check.mjs *", "effect": "allow" },
-        { "action": "shell", "resource": "node --test *", "effect": "allow" },
-        { "action": "shell", "resource": "npm test *", "effect": "allow" },
-        { "action": "shell", "resource": "npm start *", "effect": "allow" },
-        { "action": "shell", "resource": "npm run *", "effect": "allow" },
-        { "action": "shell", "resource": "python3 -m http.server *", "effect": "allow" },
-        { "action": "shell", "resource": "ls *", "effect": "allow" },
-        { "action": "shell", "resource": "pwd", "effect": "allow" },
-        { "action": "shell", "resource": "file *", "effect": "allow" },
-        { "action": "shell", "resource": "ffprobe *", "effect": "allow" },
-        { "action": "shell", "resource": "ffmpeg *", "effect": "allow" },
-        { "action": "shell", "resource": "magick *", "effect": "allow" },
-        { "action": "shell", "resource": "convert *", "effect": "allow" },
-        { "action": "shell", "resource": "identify *", "effect": "allow" },
-        { "action": "shell", "resource": "zip *", "effect": "allow" },
-        { "action": "shell", "resource": "unzip *", "effect": "allow" },
-        { "action": "shell", "resource": "zipinfo *", "effect": "allow" },
-        { "action": "shell", "resource": "tar -tf *", "effect": "allow" },
-        { "action": "shell", "resource": "tar -xf *", "effect": "allow" },
-        { "action": "shell", "resource": "tar -xzf *", "effect": "allow" },
-        { "action": "shell", "resource": "tar -czf *", "effect": "allow" },
-        { "action": "shell", "resource": "opencode --version", "effect": "allow" },
-        { "action": "shell", "resource": "* >*", "effect": "ask" },
-        { "action": "shell", "resource": "*>*/*", "effect": "ask" },
-        { "action": "shell", "resource": "* &>*", "effect": "ask" },
-        { "action": "shell", "resource": "* 0>*", "effect": "ask" },
-        { "action": "shell", "resource": "* 1>*", "effect": "ask" },
-        { "action": "shell", "resource": "* 2>*", "effect": "ask" },
-        { "action": "shell", "resource": "* 2>&1", "effect": "allow" },
-        { "action": "shell", "resource": "* <*", "effect": "ask" },
-        { "action": "shell", "resource": "* 0<*", "effect": "ask" },
-        { "action": "shell", "resource": "*<*/*", "effect": "ask" }
+        { "action": "subagent", "resource": "ux", "effect": "allow" }
       ]
     },
     "tester": {
@@ -160,19 +123,15 @@
       "description": "Derive risks from the original brief, challenge the test oracle, write only tests/ and report actual evidence for the candidate. Follow AGENTS.md.",
       "permissions": [
         { "action": "edit", "resource": "tests/*", "effect": "allow" },
-        { "action": "skill", "resource": "ponytail", "effect": "allow" },
-        { "action": "shell", "resource": "*>*", "effect": "deny" },
-        { "action": "shell", "resource": "*<*", "effect": "deny" }
+        { "action": "skill", "resource": "ponytail", "effect": "allow" }
       ]
     },
     "reviewer": {
       "mode": "subagent",
       "model": "opencode-go/deepseek-v4.1-flash#max",
-      "description": "Review the full committed change and callers in a fresh session with ponytail-review. Return a verdict for the exact SHA per AGENTS.md. Read only.",
+      "description": "Review the committed change and its callers in a fresh session with ponytail-review. Return a verdict for the exact SHA per AGENTS.md. Read only.",
       "permissions": [
-        { "action": "skill", "resource": "ponytail-review", "effect": "allow" },
-        { "action": "shell", "resource": "*>*", "effect": "deny" },
-        { "action": "shell", "resource": "*<*", "effect": "deny" }
+        { "action": "skill", "resource": "ponytail-review", "effect": "allow" }
       ]
     },
     "ux": {
@@ -180,9 +139,7 @@
       "model": "opencode-go/muse-ember-1.1#max",
       "description": "Use impeccable-ousgroup to shape the listening experience and assess rendered evidence. Distinguish observed issues from design advice. Read only. Follow AGENTS.md.",
       "permissions": [
-        { "action": "skill", "resource": "impeccable-ousgroup", "effect": "allow" },
-        { "action": "shell", "resource": "*>*", "effect": "deny" },
-        { "action": "shell", "resource": "*<*", "effect": "deny" }
+        { "action": "skill", "resource": "impeccable-ousgroup", "effect": "allow" }
       ]
     }
   }
