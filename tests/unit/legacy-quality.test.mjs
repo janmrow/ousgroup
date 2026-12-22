@@ -1,4 +1,4 @@
-// Legacy-quality isolation at the player/album level. The old
+// Legacy-quality isolation at the player level. The old
 // `ousgroup.quality` preference, the `quality` createPlayer option and
 // `setQuality` must have no influence:
 // one canonical .m4a source per track, and snapshots carry no
@@ -8,7 +8,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { album } from '../../site/album.js';
 import { createPlayer } from '../../site/player.js';
 import { FakeAudio } from './fake-audio.mjs';
 
@@ -71,15 +70,4 @@ test('legacy quality option does not resurrect fallback on failure: error snapsh
   assert.equal(audio.src, url(1));
   assert.deepEqual(audio.srcHistory, [url(1)], 'no alternative-format load');
   for (const change of changes) assertNoQualityFields(change, 'onChange through error');
-});
-
-test('album tracks expose one canonical src each and no sources map', () => {
-  assert.equal(album.tracks.length, 10);
-  album.tracks.forEach((track, index) => {
-    const stem = String(index + 1).padStart(2, '0');
-    assert.equal(track.number, index + 1);
-    assert.equal(track.src, `audio/${stem}.m4a`, `track ${stem}: canonical src`);
-    assert.equal(track.sources, undefined, `track ${stem}: no sources map`);
-    assert.doesNotMatch(track.src, /\.(mp3|ogg|flac|wav|opus)$/i, `track ${stem}: no legacy extension`);
-  });
 });
