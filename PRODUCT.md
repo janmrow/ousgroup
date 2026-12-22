@@ -17,10 +17,12 @@ then identify its artist, title, artwork and tracklist.
 
 - OusGroup is an independent music project. The current catalog contains two
   releases in presentation order:
-  - the 2026 album `19:22` by `Tech` (album id `19-22`, ten tracks; mix/master
-    credits from the supplied tracklist are Mix & Master: Michos for 01 and
-    03–09, Tech for 02, Hugiz for 10; track 10 is marked Bonus Track).
-  - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 33 tracks; track 33
+  - the 2026 album `19:22` by `Tech` (album id `19-22`, ten tracks; direct link
+    <https://janmrow.github.io/ousgroup/?album=19-22>; mix/master credits from
+    the supplied tracklist are Mix & Master: Michos for 01 and 03–09, Tech for
+    02, Hugiz for 10; track 10 is marked Bonus Track).
+  - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 33 tracks; direct
+    link <https://janmrow.github.io/ousgroup/?album=nwp>; track 33
     `Mantua` is a Bonus Track). `releaseDate` is omitted because the supplied
     artwork and file metadata do not establish an unambiguous release year
     (the front cover carries a `NIELEGAL II 2015` mark and the bonus WAV carries
@@ -151,7 +153,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,443,562 bytes (171.4 MB decimal; 21.4% of
+  published site tree is 60 files, 171,443,575 bytes (171.4 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable

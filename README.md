@@ -5,11 +5,13 @@ Static, data-driven catalog and music player for **OusGroup**:
 releases in presentation order:
 
 - **Tech — 19:22** (album id `19-22`, 2026, ten tracks; `19:22` is the album
-  title, not a running time).
+  title, not a running time). Direct link:
+  <https://janmrow.github.io/ousgroup/?album=19-22>.
 - **Tech — (N)asz (W)spólny (P)rojekt** (album id `nwp`, 33 tracks including the
   bonus track `Mantua`, no release year stated; catalog shows `—`). Its display
   tracklist follows the supplied back cover, and it includes both front cover
-  and back artwork as published release assets.
+  and back artwork as published release assets. Direct link:
+  <https://janmrow.github.io/ousgroup/?album=nwp>.
 
 Plain HTML, CSS and JavaScript modules under `/ousgroup/`: one native `<audio>`
 element, relative asset URLs compatible with the `/ousgroup/` deployment path, no
@@ -337,7 +339,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,443,562 bytes (171.4 MB decimal; 21.4% of
+Current published tree: 60 files, 171,443,575 bytes (171.4 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -358,20 +360,22 @@ independent of FFmpeg.
   notice, server MIME/range/traversal and legacy-format isolation, and importer
   orchestration/rollback via fake subprocesses (orchestration evidence only —
   never claimed as proof of real AAC encoding).
-- Cypress E2E (50 tests in Electron/Chromium) plays real AAC audio: the full
+- Cypress E2E (53 tests in Electron/Chromium) plays real AAC audio: the full
   existing single-album regression suite pinned to one-album `19-22` isolation
   (progress, pause/resume, seeking/keyboard seek, rapid switching, stale events,
   missing/invalid audio recovery, legacy quality isolation, Range/206,
   accessibility, 320 px phone layout, Media Session/volume), the catalog and URL
   navigation suite with deterministic synthetic fixture albums (catalog order,
-  captions and links, browse-without-listening, pushState/popstate focus and
-  modified clicks, direct entry/reload/unknown IDs, single-album shortcut,
-  idle-on-open, leave-during-playback reset/late-play/seek-preview guards,
-  volume/mute retention, theme reset/default, delayed/failed catalog, manifest
-  and artwork recovery with focus, long-text/320px layout), plus a short
-  unstubbed real-catalog smoke that enumerates `site/catalog.json` dynamically,
-  checks loaded front covers and plays track 01 of every published album on its
-  canonical M4A.
+  captions/neutral `—` and accessible link text, browse-without-listening,
+  pushState/popstate focus and modified clicks, direct entry/reload/unknown IDs,
+  single-album shortcut, idle-on-open, leave-during-playback reset/late-play/
+  seek-preview guards, volume/mute retention, theme reset/default, delayed/
+  failed catalog, manifest and artwork recovery with focus, scroll restoration,
+  long-text/320px layout), plus a short unstubbed real-catalog smoke that
+  enumerates `site/catalog.json` dynamically, checks loaded front covers and
+  captions, plays track 01 of every published album on its canonical M4A, and
+  asserts complete covers above the transport with manifest proportions at
+  1280×720 and 320×568.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
