@@ -1,6 +1,8 @@
-// Local server contract for the canonical format: .m4a served as
+// Local server contract for the canonical format: album .m4a served as
 // audio/mp4 with byte-range support (206/Content-Range), invalid ranges
-// rejected with 416, legacy extensions gone, and path traversal refused.
+// rejected with 416, catalog/album JSON served as application/json, legacy
+// extensions and locations gone, and path traversal (including dot-prefixed
+// segments) refused.
 // Raw http requests are used for the traversal cases because fetch()/URL
 // would normalise dot segments client-side before the server sees them.
 import assert from 'node:assert/strict';
@@ -11,8 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 import { startServer } from '../../tools/serve.mjs';
 
-const TRACK = '/ousgroup/audio/01.m4a';
-const fileBytes = readFileSync(fileURLToPath(new URL('../../site/audio/01.m4a', import.meta.url)));
+const TRACK = '/ousgroup/albums/19-22/audio/01.m4a';
+const fileBytes = readFileSync(fileURLToPath(new URL('../../site/albums/19-22/audio/01.m4a', import.meta.url)));
+const catalogBytes = readFileSync(fileURLToPath(new URL('../../site/catalog.json', import.meta.url)));
+const albumManifestBytes = readFileSync(fileURLToPath(new URL('../../site/albums/19-22/album.json', import.meta.url)));
 const playerBytes = readFileSync(fileURLToPath(new URL('../../site/player.js', import.meta.url)));
 
 function rawGet(origin, path) {
@@ -96,12 +100,52 @@ test('server rejects invalid ranges with 416 and a */size Content-Range', async 
   }
 });
 
-test('server no longer serves legacy audio extensions and refuses path traversal', async () => {
+test('server serves catalog.json and album.json as application/json with the exact published bytes', async () => {
+  const server = await startServer({ port: 0 });
+  try {
+    const catalog = await fetch(`${server.origin}/ousgroup/catalog.json`);
+    assert.equal(catalog.status, 200);
+    assert.equal(catalog.headers.get('content-type'), 'application/json; charset=utf-8');
+    // Exact bytes served must equal the published catalog.json on disk;
+    // membership assertions stay album-count independent (routine imports
+    // may append further albums).
+    const catalogBuffer = Buffer.from(await catalog.arrayBuffer());
+    assert.ok(catalogBuffer.equals(catalogBytes), 'served catalog.json bytes equal the published file');
+    const catalogBody = JSON.parse(catalogBuffer.toString('utf8'));
+    assert.equal(catalogBody.version, 1);
+    assert.ok(Array.isArray(catalogBody.albums) && catalogBody.albums.length > 0, 'catalog albums non-empty');
+    assert.ok(catalogBody.albums.includes('19-22'), 'catalog still lists 19-22');
+    assert.equal(new Set(catalogBody.albums).size, catalogBody.albums.length, 'catalog album ids unique');
+
+    const manifest = await fetch(`${server.origin}/ousgroup/albums/19-22/album.json`);
+    assert.equal(manifest.status, 200);
+    assert.equal(manifest.headers.get('content-type'), 'application/json; charset=utf-8');
+    assert.ok(Buffer.from(await manifest.arrayBuffer()).equals(albumManifestBytes));
+
+    const cover = await fetch(`${server.origin}/ousgroup/albums/19-22/artwork/cover.webp`, { method: 'HEAD' });
+    assert.equal(cover.status, 200);
+    assert.equal(cover.headers.get('content-type'), 'image/webp');
+  } finally {
+    await server.close();
+  }
+});
+
+test('server no longer serves legacy audio extensions/locations and refuses path traversal including dot segments', async () => {
   const server = await startServer({ port: 0 });
   try {
     for (const legacy of ['01.mp3', '01.ogg', '01.flac']) {
-      const res = await fetch(`${server.origin}/ousgroup/audio/${legacy}`);
+      const res = await fetch(`${server.origin}/ousgroup/albums/19-22/audio/${legacy}`);
       assert.equal(res.status, 404, legacy);
+    }
+    // Pre-migration locations (and the removed metadata module) are gone.
+    for (const gone of [
+      '/ousgroup/audio/01.m4a',
+      '/ousgroup/artwork/cover.webp',
+      '/ousgroup/album.js',
+      '/ousgroup/albums/19-22/audio/01.wav',
+    ]) {
+      const res = await fetch(`${server.origin}${gone}`);
+      assert.equal(res.status, 404, gone);
     }
 
     const escapes = [
@@ -109,17 +153,23 @@ test('server no longer serves legacy audio extensions and refuses path traversal
       '/ousgroup/../tools/serve.mjs',
       '/ousgroup/%2e%2e/tools/serve.mjs',
       // Encoded separators that decode into traversal segments.
-      '/ousgroup/audio/%2e%2e%2fplayer.js',
-      '/ousgroup/audio/..%2f..%2fplayer.js',
-      '/ousgroup/audio/%2e%2e%5cplayer.js',
+      '/ousgroup/albums/19-22/audio/%2e%2e%2fplayer.js',
+      '/ousgroup/albums/19-22/audio/..%2f..%2fplayer.js',
+      '/ousgroup/albums/19-22/audio/%2e%2e%5cplayer.js',
       // Encoded backslash separators (a raw one is normalised to '/' by
       // the URL parser before routing, so probe the encoded form).
-      '/ousgroup/audio/%5c..%5cplayer.js',
+      '/ousgroup/albums/19-22/audio/%5c..%5cplayer.js',
       // Empty segment / double slash.
-      '/ousgroup//audio/01.m4a',
+      '/ousgroup//albums/19-22/audio/01.m4a',
+      '/ousgroup/albums//19-22/audio/01.m4a',
+      // Dot-prefixed (hidden/staging) segments are never served.
+      '/ousgroup/.hidden',
+      '/ousgroup/%2ehidden',
+      '/ousgroup/albums/.staging/album.json',
+      '/ousgroup/.staging/import-x/album/album.json',
       // Outside the /ousgroup/ prefix entirely.
-      '/site/audio/01.m4a',
-      '/../site/album.js',
+      '/site/albums/19-22/audio/01.m4a',
+      '/../site/albums/19-22/album.json',
     ];
     for (const path of escapes) {
       const res = await rawGet(server.origin, path);
@@ -129,12 +179,12 @@ test('server no longer serves legacy audio extensions and refuses path traversal
     }
 
     // A literal dot segment never reaches routing as traversal: WHATWG
-    // URL parsing normalises /ousgroup/audio/../player.js to
+    // URL parsing normalises /ousgroup/albums/../player.js to
     // /ousgroup/player.js first, and that is an in-scope public site
     // file. Serving it is correct; containment means the response is
     // exactly that in-scope file and never anything outside site/ (the
     // 404 probes above cover inputs that survive parsing as traversal).
-    const normalized = await rawGet(server.origin, '/ousgroup/audio/../player.js');
+    const normalized = await rawGet(server.origin, '/ousgroup/albums/../player.js');
     assert.equal(normalized.status, 200, 'parser-normalised in-scope path');
     assert.ok(normalized.body.equals(playerBytes), 'normalised path must serve exactly site/player.js, nothing outside site/');
   } finally {

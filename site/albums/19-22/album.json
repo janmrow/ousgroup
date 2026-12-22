@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "audioStandard": 1,
+  "id": "19-22",
+  "title": "19:22",
+  "artist": "Tech",
+  "releaseDate": "2026",
+  "artwork": {
+    "cover": {
+      "src": "artwork/cover.webp",
+      "width": 960,
+      "height": 960,
+      "alt": "Okładka albumu Tech – 19:22: postać w kapturze i czapce New York Knicks z kieliszkiem na tle nocnego miasta w deszczu, z napisem Electric Clock 19:22 Tech u dołu.",
+      "variants": [
+        {
+          "src": "artwork/cover-128.webp",
+          "width": 128,
+          "height": 128
+        },
+        {
+          "src": "artwork/cover-320.webp",
+          "width": 320,
+          "height": 320
+        },
+        {
+          "src": "artwork/cover-640.webp",
+          "width": 640,
+          "height": 640
+        }
+      ]
+    }
+  },
+  "tracks": [
+    {
+      "number": 1,
+      "title": "Parabola Lotu",
+      "src": "audio/01.m4a",
+      "duration": 112.419342,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "3Bit",
+      "src": "audio/02.m4a",
+      "duration": 311.761678,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Tech"
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Szpony",
+      "src": "audio/03.m4a",
+      "duration": 210.833356,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "title": "Tora! Tora!",
+      "src": "audio/04.m4a",
+      "duration": 279.753537,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "title": "Ale Szczerze...",
+      "src": "audio/05.m4a",
+      "duration": 177.272744,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "title": "Pozytywka",
+      "src": "audio/06.m4a",
+      "duration": 160.370385,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "title": "Mój Taniec",
+      "src": "audio/07.m4a",
+      "duration": 268.146077,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "title": "X-Razy",
+      "src": "audio/08.m4a",
+      "duration": 261.581610,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "title": "Środki Masowego Peklażu",
+      "src": "audio/09.m4a",
+      "duration": 220.106009,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Michos"
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "title": "Hypnotic-Tattoo",
+      "src": "audio/10.m4a",
+      "duration": 214.475102,
+      "bonus": true,
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Hugiz"
+        }
+      ]
+    }
+  ]
+}

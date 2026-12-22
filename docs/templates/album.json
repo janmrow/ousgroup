@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "id": "replace-with-filesystem-safe-album-id",
+  "title": "Replace with supplied album title",
+  "artist": "Replace with supplied artist",
+  "releaseDate": "YYYY-MM-DD",
+  "description": "Optional supplied description; remove this field if unknown",
+  "copyright": "Optional supplied rights line; remove this field if unknown",
+  "publication": "Optional supplied publication information; remove this field if unknown",
+  "credits": [
+    {
+      "role": "Replace with album credit role",
+      "name": "Replace with credited name"
+    }
+  ],
+  "artwork": {
+    "cover": {
+      "source": "artwork/front.png",
+      "alt": "Accessible description of the supplied cover artwork",
+      "credits": "Optional supplied artwork credit; remove if unknown"
+    },
+    "back": {
+      "source": "artwork/back.png",
+      "alt": "Optional accessible description of optional back artwork"
+    }
+  },
+  "tracks": [
+    {
+      "number": 1,
+      "title": "Replace with supplied track title",
+      "source": "audio/01-track.wav",
+      "credits": [
+        {
+          "role": "Mix & Master",
+          "name": "Replace with supplied credit or remove"
+        }
+      ]
+    }
+  ]
+}

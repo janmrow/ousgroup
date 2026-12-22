@@ -1,8 +1,12 @@
 // E2E on real audio files: no stubbing of play()/pause().
 // The only network stubs concern the file-error tests (404 / undecodable
 // body for one track). Every playback assertion demands the exact
-// canonical .m4a source, and the error tests also assert that no
-// alternative-format request is ever made.
+// canonical source /ousgroup/albums/19-22/audio/NN.m4a, and the error
+// tests also assert that no alternative-format request is ever made.
+// Test files live under tests/e2e; the multi-album switching contract is
+// covered separately in tests/e2e/multi-album.cy.js. The app now boots by
+// fetching catalog.json + album manifests, so each test waits for the
+// dynamic catalog load (beforeEach ready gate) before acting.
 
 const TITLES = [
   'Parabola Lotu',
@@ -342,7 +346,7 @@ describe('album player Tech – 19:22', () => {
   beforeEach(() => {
     failSecondTrack = false;
     garbageSecondTrack = false;
-    cy.intercept('GET', '**/audio/**', (req) => {
+    cy.intercept('GET', '**/albums/19-22/audio/**', (req) => {
       // There is exactly one canonical source per track: failing it is a
       // file error (no fallback exists), and an undecodable 200 body is
       // the invalid-audio error path.
@@ -365,7 +369,24 @@ describe('album player Tech – 19:22', () => {
       }
       req.continue();
     }).as('media');
+    // Isolate this single-album regression suite from the production album
+    // count/order: routine imports may append albums to the real catalog,
+    // which would otherwise change boot behaviour (picker, first album).
+    // Pinning the catalog to Tech's 19:22 keeps every assertion below about
+    // the 19-22 player itself; multi-album switching is covered in
+    // multi-album.cy.js and the real catalog in the unit/verify tests.
+    cy.intercept('GET', '**/catalog.json', {
+      statusCode: 200,
+      contentType: 'application/json',
+      headers: { 'cache-control': 'no-store' },
+      body: { version: 1, albums: ['19-22'] },
+    }).as('catalog');
     cy.visit('/ousgroup/');
+    // Dynamic boot: catalog.json + the album manifest load asynchronously.
+    // Ready means track rows exist and transport is enabled — tests must
+    // not act on the hidden boot layout.
+    cy.get('[data-track-index="9"]').should('exist');
+    cy.get('[data-play-toggle]').should('not.be.disabled');
   });
 
   it('start: zero audio requests before intent, src unset, full list and credits', () => {
@@ -413,7 +434,11 @@ describe('album player Tech – 19:22', () => {
       expect(text).to.include('Hugiz');
       expect(text).to.include('Tech');
     });
-    cy.get('[data-status]').should('exist');
+    cy.get('[data-status-text]').should('exist');
+    cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
+    // Production catalog has a single album: no picker, no options.
+    cy.get('[data-album-picker]').should('be.hidden');
+    cy.get('[data-album-select] option').should('have.length', 0);
 
     expectControlName('[data-play-toggle]', 'Odtwórz');
     expectControlName('[data-prev]', 'Poprzedni utwór');
@@ -452,11 +477,11 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-play-toggle]').focus().type('{enter}');
 
     // Exact canonical source; actual time progression is asserted below.
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.get('@media.all').should((interceptions) => {
       expect(interceptions.length, 'audio requests made').to.be.greaterThan(0);
       for (const interception of interceptions) {
-        expect(interception.request.url, 'audio request url').to.match(/\/audio\/01\.m4a$/);
+        expect(interception.request.url, 'audio request url').to.match(/\/albums\/19-22\/audio\/01\.m4a$/);
       }
       // Real browser range request against the local server: 206 with
       // audio/mp4 is what GitHub Pages must also provide in production.
@@ -491,19 +516,19 @@ describe('album player Tech – 19:22', () => {
 
   it('row click plays the indicated track, clicking the current row pauses/resumes, prev/next switch tracks', () => {
     clickTrack(2);
-    expectPlayingAudio(/\/ousgroup\/audio\/03\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/03\.m4a/);
     cy.get('[data-track-index="2"]').should('have.attr', 'aria-current', 'true');
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
 
     clickTrack(2);
-    expectPausedAudio(/\/ousgroup\/audio\/03\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/03\.m4a/);
     expectControlName('[data-play-toggle]', 'Wznów');
 
     clickTrack(2);
-    expectPlayingAudio(/\/ousgroup\/audio\/03\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/03\.m4a/);
 
     cy.get('[data-next]').click();
-    expectPlayingAudio(/\/ousgroup\/audio\/04\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/04\.m4a/);
     cy.get('[data-track-index="3"]').should('have.attr', 'aria-current', 'true');
 
     // Deterministically below the 3 s threshold, regardless of machine speed.
@@ -511,56 +536,56 @@ describe('album player Tech – 19:22', () => {
       $audio.get(0).currentTime = 0.5;
     });
     cy.get('[data-prev]').click();
-    expectPlayingAudio(/\/ousgroup\/audio\/03\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/03\.m4a/);
     cy.get('[data-track-index="2"]').should('have.attr', 'aria-current', 'true');
   });
 
   it('natural end advances to the next real track', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
 
     seekNearEnd();
 
-    expectPlayingAudio(/\/ousgroup\/audio\/02\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a/);
     cy.get('[data-track-index="1"]').should('have.attr', 'aria-current', 'true');
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
     // Re-check the same src: the transition must not add another skip.
     cy.get('#audio').should(($audio) => {
-      expect($audio.prop('currentSrc')).to.match(/\/ousgroup\/audio\/02\.m4a$/);
+      expect($audio.prop('currentSrc')).to.match(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a$/);
     });
   });
 
   it('after the last track the album ends; a row still plays the indicated track, and the main control replays the album from track 01', () => {
     clickTrack(9);
-    expectPlayingAudio(/\/ousgroup\/audio\/10\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/10\.m4a/);
     cy.get('[data-next]').should('be.disabled');
 
     seekNearEnd();
     expectControlName('[data-play-toggle]', 'Odtwórz album ponownie');
-    expectPausedAudio(/\/ousgroup\/audio\/10\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/10\.m4a/);
     cy.get('[data-track-index="9"]').should('have.attr', 'aria-current', 'true');
 
     clickTrack(2);
-    expectPlayingAudio(/\/ousgroup\/audio\/03\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/03\.m4a/);
     cy.get('[data-track-index="2"]').should('have.attr', 'aria-current', 'true');
 
     clickTrack(9);
-    expectPlayingAudio(/\/ousgroup\/audio\/10\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/10\.m4a/);
     seekNearEnd();
     expectControlName('[data-play-toggle]', 'Odtwórz album ponownie');
 
     cy.get('[data-play-toggle]').click();
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
   });
 
   it('seek from ended on the last track: synthetic pointer preview and commit move to paused on the same track with exactly one write, no advance or error', () => {
     clickTrack(9);
-    expectPlayingAudio(/\/ousgroup\/audio\/10\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/10\.m4a/);
     seekNearEnd();
     expectControlName('[data-play-toggle]', 'Odtwórz album ponownie');
-    expectPausedAudio(/\/ousgroup\/audio\/10\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/10\.m4a/);
     cy.get('[data-track-index="9"]').should('have.attr', 'aria-current', 'true');
     cy.get('[data-seek]').should('not.be.disabled');
 
@@ -609,7 +634,7 @@ describe('album player Tech – 19:22', () => {
 
   it('time slider works with keyboard and with scripted range input+change once a finite duration is available', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     cy.get('[data-seek]').should('not.be.disabled');
 
     cy.get('#audio').should(($audio) => {
@@ -652,7 +677,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek commit via range input+change only (synthetic, no pointer, no click): a bare synthetic click writes nothing, value+input+change commits exactly once and stays paused', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     pauseAfterProgress();
     instrumentSeeks();
 
@@ -701,7 +726,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek drag while playing: inputs only preview (elapsed/fill/aria), media keeps advancing with no writes, release commits exactly once, a rapid second gesture wins', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     expectSeekReady();
     instrumentSeeks();
     clearSeekWrites();
@@ -741,7 +766,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek drag cancelled or focus lost while paused: preview discarded, no media writes, actual time and slider restored', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     pauseAfterProgress();
     instrumentSeeks();
 
@@ -797,7 +822,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek after a cancelled or blurred drag: a later non-pointer input+change (assistive/scripted, no pointerdown) still commits exactly once', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     pauseAfterProgress();
     instrumentSeeks();
 
@@ -877,7 +902,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek preview abandoned by a track switch: the old target is never applied to the new track, even if the old gesture then completes', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     expectSeekReady();
     instrumentSeeks();
     clearSeekWrites();
@@ -890,7 +915,7 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-track-index="1"]').then(($row) => {
       $row.get(0).click();
     });
-    expectPlayingAudio(/\/ousgroup\/audio\/02\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'new track near its start, not the old preview').to.be.lt(10);
     });
@@ -908,7 +933,7 @@ describe('album player Tech – 19:22', () => {
 
     expectNoSeekTo([60]);
     cy.get('#audio').should(($audio) => {
-      expect($audio.prop('currentSrc'), 'still the new track').to.include('/02.');
+      expect($audio.prop('currentSrc'), 'still the new track').to.include('/albums/19-22/audio/02.');
       expect($audio.prop('currentTime'), 'stale target not applied to new track').to.be.lt(10);
       expect($audio.prop('paused'), 'new track keeps playing').to.eq(false);
     });
@@ -919,7 +944,7 @@ describe('album player Tech – 19:22', () => {
 
   it('seek no-op: re-committing the current position via synthetic pointer preview + release writes nothing and stays paused', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     pauseAfterProgress();
     instrumentSeeks();
     cy.get('#audio').should(($audio) => {
@@ -942,7 +967,7 @@ describe('album player Tech – 19:22', () => {
 
   it('rapid separate seeks latest-wins and a near-end seek while paused neither ends nor advances until played to the end', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     instrumentSeeks();
     cy.get('[data-play-toggle]').click();
 
@@ -984,7 +1009,7 @@ describe('album player Tech – 19:22', () => {
     });
 
     cy.get('[data-play-toggle]').click();
-    expectPlayingAudio(/\/ousgroup\/audio\/02\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a/);
     cy.get('[data-track-index="1"]').should('have.attr', 'aria-current', 'true');
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentSrc'), 'advanced exactly once').to.match(/\/02\.m4a$/);
@@ -993,7 +1018,7 @@ describe('album player Tech – 19:22', () => {
 
   it('keyboard seek on the focused slider: exactly one write per discrete press (arrows 1 s, PageUp/Down 10 s, Home/End), paused stays paused', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     pauseAfterProgress();
 
     let duration = 0;
@@ -1075,11 +1100,11 @@ describe('album player Tech – 19:22', () => {
     blurActiveElement();
 
     pressBackgroundSpace();
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     expectControlName('[data-play-toggle]', 'Wstrzymaj');
 
     pressBackgroundSpace();
-    expectPausedAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     expectControlName('[data-play-toggle]', 'Wznów');
 
     cy.scrollTo(0, 240);
@@ -1092,7 +1117,7 @@ describe('album player Tech – 19:22', () => {
     // Held: keydown + one repeat keydown + keyup is exactly one toggle
     // (paused -> playing) for both keydown- and keyup-based handlers.
     heldBackgroundSpace();
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     cy.window().should((win) => {
       expect(win.scrollY, 'handled Space does not scroll the page').to.be.closeTo(scrollYAtSpace, 2);
     });
@@ -1109,14 +1134,14 @@ describe('album player Tech – 19:22', () => {
     });
 
     pressBackgroundSpace();
-    expectPausedAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     expectControlName('[data-play-toggle]', 'Wznów');
   });
 
   it('Space on focused controls keeps native semantics exactly once and never toggles the player behind them', () => {
     expectCanPlay('audio/mp4; codecs="mp4a.40.2"');
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
 
     let playingSrc = '';
     cy.get('#audio').should(($audio) => {
@@ -1228,30 +1253,30 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-retry]').should(($retry) => {
       expect(accessibleName($retry), 'retry name').to.match(/sprób/i);
     });
-    cy.get('[data-status]').should(($status) => {
+    cy.get('[data-status-text]').should(($status) => {
       expect($status.text().trim().length, 'error message').to.be.gt(0);
     });
-    expectPausedAudio(/\/ousgroup\/audio\/02\.m4a/);
+    expectPausedAudio(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a/);
     // No fallback/alternative format was (or is) requested after the
     // error: every media request so far is the canonical 02.m4a.
-    expectOnlyAudioRequests(/\/audio\/02\.m4a(\?|$)/);
+    expectOnlyAudioRequests(/\/albums\/19-22\/audio\/02\.m4a(\?|$)/);
 
     cy.then(() => {
       failSecondTrack = false;
     });
     cy.get('[data-retry]').click();
-    expectPlayingAudio(/\/ousgroup\/audio\/02\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/02\.m4a/);
 
     cy.then(() => {
       failSecondTrack = true;
     });
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
     clickTrack(1);
     cy.get('[data-retry]').should('be.visible');
 
     clickTrack(0);
-    expectPlayingAudio(/\/ousgroup\/audio\/01\.m4a/);
+    expectPlayingAudio(/\/ousgroup\/albums\/19-22\/audio\/01\.m4a/);
   });
 
   it('legacy ousgroup.quality has no effect: bezstratna and invalid stored values still play the canonical .m4a, and throwing storage does not break playback', () => {
@@ -1269,11 +1294,11 @@ describe('album player Tech – 19:22', () => {
       expect($audio.prop('currentSrc'), 'currentSrc').to.eq('');
     });
     cy.get('[data-play-toggle]').click();
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     // Firefox may serve this repeatedly loaded URL from its HTTP cache
     // without invoking cy.intercept; legacy URLs are never cached/served,
     // so any unintended legacy request would still be intercepted here.
-    expectOnlyAudioRequests(/\/audio\/01\.m4a(\?|$)/, { allowCached: true });
+    expectOnlyAudioRequests(/\/albums\/19-22\/audio\/01\.m4a(\?|$)/, { allowCached: true });
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression with legacy bezstratna value').to.be.gt(0.3);
     });
@@ -1284,7 +1309,7 @@ describe('album player Tech – 19:22', () => {
     });
     cy.reload();
     cy.get('[data-play-toggle]').click();
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression with invalid legacy value').to.be.gt(0.3);
     });
@@ -1301,7 +1326,7 @@ describe('album player Tech – 19:22', () => {
       },
     });
     cy.get('[data-play-toggle]').click();
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression despite denied storage').to.be.gt(0.3);
     });
@@ -1338,12 +1363,12 @@ describe('album player Tech – 19:22', () => {
 
     // Playback itself works from the phone layout.
     clickTrack(0);
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression at 320px').to.be.gt(0.3);
     });
     cy.get('[data-play-toggle]').click();
-    expectPausedAudio(/\/audio\/01\.m4a$/);
+    expectPausedAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
   });
 
   it('canonical AAC: real progress, paused mid-file seek and resume keep the same .m4a source', () => {
@@ -1352,7 +1377,7 @@ describe('album player Tech – 19:22', () => {
 
     cy.get('[data-play-toggle]').click();
     // Exact canonical source; progression/seek/resume are asserted below.
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
 
     // Real progress, a mid-file scripted seek (range value + input +
     // change, no pointer/click) while paused, then resume keeps the same
@@ -1399,7 +1424,7 @@ describe('album player Tech – 19:22', () => {
     clickTrack(2);
     clickTrack(4);
     clickTrack(2);
-    expectPlayingAudio(/\/audio\/03\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/03\.m4a$/);
     cy.get('[data-track-index="2"]').should('have.attr', 'aria-current', 'true');
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'final track progressing').to.be.gt(0.3);
@@ -1438,7 +1463,7 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-play-toggle]').click();
     expectPlayingAudio(finalSrc);
     cy.get('[data-next]').click();
-    expectPlayingAudio(/\/audio\/04\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/04\.m4a$/);
   });
 
   it('invalid audio body: recoverable error with no alternative-format request, and explicit retry recovers the real .m4a', () => {
@@ -1455,11 +1480,11 @@ describe('album player Tech – 19:22', () => {
     cy.get('[data-retry]').should(($retry) => {
       expect(accessibleName($retry), 'retry name').to.match(/sprób/i);
     });
-    cy.get('[data-status]').should(($status) => {
+    cy.get('[data-status-text]').should(($status) => {
       expect($status.text().trim().length, 'error message').to.be.gt(0);
     });
-    expectPausedAudio(/\/audio\/02\.m4a$/);
-    expectOnlyAudioRequests(/\/audio\/02\.m4a(\?|$)/);
+    expectPausedAudio(/\/albums\/19-22\/audio\/02\.m4a$/);
+    expectOnlyAudioRequests(/\/albums\/19-22\/audio\/02\.m4a(\?|$)/);
 
     // Explicit retry against the real asset recovers the same track,
     // still as .m4a, with real progression.
@@ -1467,16 +1492,16 @@ describe('album player Tech – 19:22', () => {
       garbageSecondTrack = false;
     });
     cy.get('[data-retry]').click();
-    expectPlayingAudio(/\/audio\/02\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/02\.m4a$/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'recovered AAC progression').to.be.gt(0.3);
     });
-    expectOnlyAudioRequests(/\/audio\/02\.m4a(\?|$)/);
+    expectOnlyAudioRequests(/\/albums\/19-22\/audio\/02\.m4a(\?|$)/);
   });
 
   it('volume and Media Session follow playback of the canonical source', () => {
     clickTrack(0);
-    expectPlayingAudio(/\/audio\/01\.m4a$/);
+    expectPlayingAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentTime'), 'progression before volume/media-session checks').to.be.gt(0.3);
     });
@@ -1495,7 +1520,7 @@ describe('album player Tech – 19:22', () => {
     });
 
     cy.get('[data-play-toggle]').click();
-    expectPausedAudio(/\/audio\/01\.m4a$/);
+    expectPausedAudio(/\/albums\/19-22\/audio\/01\.m4a$/);
     cy.window().should((win) => {
       if (!('mediaSession' in win.navigator) || typeof win.MediaMetadata === 'undefined') return;
       expect(win.navigator.mediaSession.playbackState, 'media session state while paused').to.eq('paused');

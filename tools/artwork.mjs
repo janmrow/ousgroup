@@ -1,0 +1,153 @@
+// Artwork derivatives: WebP at high quality, original aspect ratio, no
+// upscaling, capped longest side. Uses FFmpeg/libwebp already required for
+// album preparation; original source artwork is never modified. Supplied RGB
+// pixel values are preserved with metadata/embedded profiles stripped (sRGB is
+// expected; non-sRGB ICC profiles are not color-managed/converted).
+import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
+import { basename, join } from 'node:path';
+
+import {
+  ARTWORK_SPEC,
+  computeArtworkDerivatives,
+} from './artwork-policy.mjs';
+import { runAudioTool, probeImage } from './verify-audio.mjs';
+
+export { ARTWORK_SPEC, computeArtworkDerivatives } from './artwork-policy.mjs';
+
+export function probeSourceArtwork(sourcePath, label) {
+  const extension = /\.([A-Za-z0-9]+)$/.exec(sourcePath)?.[1]?.toLowerCase();
+  const expectedCodec = ARTWORK_SPEC.sourceCodecs[`.${extension ?? ''}`];
+  if (!expectedCodec) {
+    throw new Error(`${label}: unsupported artwork extension; use PNG, JPEG or WebP`);
+  }
+  const info = probeImage(sourcePath);
+  const streams = info.streams ?? [];
+  const stream = streams[0] ?? {};
+  if (streams.length !== 1 || stream.codec_type !== 'video') {
+    throw new Error(`${label}: expected exactly one still image stream`);
+  }
+  if (stream.codec_name !== expectedCodec) {
+    throw new Error(
+      `${label}: actual image codec is ${JSON.stringify(stream.codec_name)}, expected ${expectedCodec} for .${extension}`,
+    );
+  }
+  const width = Number(stream.width);
+  const height = Number(stream.height);
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    throw new Error(`${label}: invalid image dimensions ${stream.width}x${stream.height}`);
+  }
+  const sideData = (info.frames ?? []).flatMap((frame) => frame?.side_data_list ?? []);
+  const icc = sideData.find((entry) => /^icc profile$/i.test(String(entry?.side_data_type ?? '')));
+  const iccProfileBytes = icc ? Number(icc.size) : null;
+  return {
+    width,
+    height,
+    codec: stream.codec_name,
+    iccProfileBytes: Number.isFinite(iccProfileBytes) ? iccProfileBytes : null,
+  };
+}
+
+export function artworkWarnings(analysis) {
+  const warnings = [];
+  for (const [kind, item] of [
+    ['cover', analysis?.cover],
+    ['back', analysis?.back],
+  ]) {
+    if (!item?.probe?.iccProfileBytes) continue;
+    warnings.push(
+      `Source ${kind} artwork carries an embedded ICC profile (${item.probe.iccProfileBytes} bytes); conversion preserves RGB values and strips profiles without color-managed conversion, so confirm the sRGB color-space assumption for this source manually.`,
+    );
+  }
+  return warnings;
+}
+
+function convertToWebp(sourcePath, outputPath, width, height) {
+  runAudioTool('ffmpeg', [
+    '-v', 'error', '-xerror', '-nostdin', '-n',
+    '-i', sourcePath,
+    '-map', '0:v:0',
+    '-frames:v', '1',
+    '-vf', `scale=${width}:${height}:flags=lanczos,format=bgra`,
+    '-c:v', 'libwebp',
+    '-quality', String(ARTWORK_SPEC.webpQuality),
+    '-preset', 'picture',
+    '-map_metadata', '-1',
+    outputPath,
+  ]);
+  if (!existsSync(outputPath) || statSync(outputPath).size === 0) {
+    throw new Error(`FFmpeg did not produce artwork output: ${basename(outputPath)}`);
+  }
+}
+
+export function analyzeAlbumArtwork(resolvedArtwork) {
+  const analyze = (entry, key, kind) => {
+    const probe = probeSourceArtwork(entry.sourcePath, `artwork.${key}`);
+    return {
+      entry,
+      probe,
+      derivatives: computeArtworkDerivatives(probe.width, probe.height, { kind }),
+    };
+  };
+  const cover = analyze(resolvedArtwork.cover, 'cover', 'cover');
+  const back = resolvedArtwork.back ? analyze(resolvedArtwork.back, 'back', 'back') : null;
+  return { cover, back };
+}
+
+export function prepareAlbumArtwork(resolvedArtwork, albumDir) {
+  const artworkDir = join(albumDir, 'artwork');
+  mkdirSync(artworkDir, { recursive: true });
+  const created = [];
+  try {
+    const coverSource = resolvedArtwork.cover;
+    const coverProbe = probeSourceArtwork(coverSource.sourcePath, 'artwork.cover');
+    const cover = computeArtworkDerivatives(coverProbe.width, coverProbe.height, { kind: 'cover' });
+    const coverPath = join(artworkDir, 'cover.webp');
+    if (existsSync(coverPath)) throw new Error('Refusing to overwrite artwork/cover.webp');
+    created.push(coverPath);
+    convertToWebp(coverSource.sourcePath, coverPath, cover.main.width, cover.main.height);
+
+    const coverManifest = {
+      src: 'artwork/cover.webp',
+      width: cover.main.width,
+      height: cover.main.height,
+      alt: coverSource.alt,
+    };
+    if (coverSource.credits) coverManifest.credits = coverSource.credits;
+    if (cover.variants.length > 0) {
+      coverManifest.variants = [];
+      for (const variant of cover.variants) {
+        const src = `artwork/cover-${variant.width}.webp`;
+        const output = join(artworkDir, `cover-${variant.width}.webp`);
+        if (existsSync(output)) throw new Error(`Refusing to overwrite ${src}`);
+        created.push(output);
+        convertToWebp(coverSource.sourcePath, output, variant.width, variant.height);
+        coverManifest.variants.push({ src, width: variant.width, height: variant.height });
+      }
+    }
+
+    const manifest = { cover: coverManifest };
+    if (resolvedArtwork.back) {
+      const backSource = resolvedArtwork.back;
+      const backProbe = probeSourceArtwork(backSource.sourcePath, 'artwork.back');
+      const back = computeArtworkDerivatives(backProbe.width, backProbe.height, { kind: 'back' });
+      const backPath = join(artworkDir, 'back.webp');
+      if (existsSync(backPath)) throw new Error('Refusing to overwrite artwork/back.webp');
+      created.push(backPath);
+      convertToWebp(backSource.sourcePath, backPath, back.main.width, back.main.height);
+      const backManifest = {
+        src: 'artwork/back.webp',
+        width: back.main.width,
+        height: back.main.height,
+      };
+      if (backSource.alt) backManifest.alt = backSource.alt;
+      if (backSource.credits) backManifest.credits = backSource.credits;
+      manifest.back = backManifest;
+    }
+    return manifest;
+  } catch (error) {
+    for (const file of created) {
+      if (existsSync(file)) unlinkSync(file);
+    }
+    throw error;
+  }
+}

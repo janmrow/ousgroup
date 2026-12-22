@@ -1,159 +1,243 @@
-// Manual media helper: derives site/audio/NN.m4a (AAC-LC 256 kb/s) from
-// lossless WAV or FLAC masters. Usage: node tools/encode-audio.mjs <masters-dir> [output-dir]
-// Refuses to overwrite existing outputs; defaults to site/audio. Not used by
-// npm test or deployment; original masters stay outside the repository.
-import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+// AAC-LC 256 kb/s encoding and bounded album-wide gain correction. FFmpeg is
+// required only for album preparation; the importer and this CLI use the same
+// policy and checks as tools/verify-audio.mjs.
+import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { album } from '../site/album.js';
 import {
   AUDIO_SPEC,
-  decodeAudio,
-  expectedTags,
+  encodingArgs,
+  formatGainDb,
+  formatTruePeakDb,
+  isTruePeakMeasurement,
+  pad2,
+  sourceSummary,
+  validateLosslessSource,
+} from './audio-policy.mjs';
+import { loadSourceAlbum } from './catalog.mjs';
+import {
+  audioToolVersions,
+  inspectEncodedAudio,
+  measureDecodedTruePeak,
   probeAudio,
   runAudioTool,
-  verifyEncodedAudio,
 } from './verify-audio.mjs';
 
-const TARGET_BITRATE = 256000;
-// Smallest uniform reduction (0.1 dB grid) keeping every decoded track <= -1.0 dBTP.
-const UNIFORM_GAIN_DB = -3.7;
-
-function main() {
-  const [mastersArg, outputArg] = process.argv.slice(2);
-  const mastersDir = resolve(mastersArg ?? '');
-  if (!mastersArg || !existsSync(mastersDir) || !statSync(mastersDir).isDirectory()) {
-    console.error('Usage: node tools/encode-audio.mjs <masters-dir> [output-dir]');
-    process.exit(1);
+export function gainSearchPlan(maxSourceTruePeakDb) {
+  if (
+    maxSourceTruePeakDb !== null &&
+    (typeof maxSourceTruePeakDb !== 'number' || !Number.isFinite(maxSourceTruePeakDb))
+  ) {
+    throw new Error(`Invalid source true-peak measurement: ${String(maxSourceTruePeakDb)}`);
   }
-
-  const audioDir = resolve(outputArg ?? 'site/audio');
-  if (audioDir === mastersDir) {
-    throw new Error('Output directory must differ from the masters directory');
-  }
-
-  const inputFiles = new Map();
-  for (const name of readdirSync(mastersDir)) {
-    if (!/\.(wav|flac)$/i.test(name)) continue;
-    const match = /^(\d{2})\./.exec(name);
-    const number = match ? Number(match[1]) : NaN;
-    if (!Number.isInteger(number) || inputFiles.has(number)) {
-      throw new Error(`Ambiguous or unrecognised lossless master name: ${name}`);
-    }
-    inputFiles.set(number, join(mastersDir, name));
-  }
-  if (inputFiles.size !== album.tracks.length) {
-    throw new Error(`Expected ${album.tracks.length} WAV/FLAC masters, found ${inputFiles.size}`);
-  }
-
-  const jobs = album.tracks.map((track) => {
-    const input = inputFiles.get(track.number);
-    if (!input) throw new Error(`Missing WAV/FLAC master for track ${track.number}`);
-    const stem = String(track.number).padStart(2, '0');
+  const peakDb = maxSourceTruePeakDb === null ? -Infinity : maxSourceTruePeakDb;
+  const step = AUDIO_SPEC.gainStepDb;
+  const maxSteps = Math.round(AUDIO_SPEC.maxGainReductionDb / step);
+  const needed = Math.max(0, peakDb - AUDIO_SPEC.maxTruePeakDb);
+  const startSteps = needed <= 0 ? 0 : Math.ceil(needed / step - 1e-9);
+  if (startSteps > maxSteps) {
     return {
-      track,
-      input,
-      output: join(audioDir, `${stem}.m4a`),
+      error:
+        `source peaks require at least ${(startSteps * step).toFixed(1)} dB reduction, ` +
+        `exceeding the bounded ${AUDIO_SPEC.maxGainReductionDb} dB limit`,
+      startSteps,
+      maxSteps,
+      candidates: [],
     };
-  });
-
-  for (const job of jobs) {
-    if (existsSync(job.output)) {
-      throw new Error(`Output already exists for track ${job.track.number}: ${job.output}`);
-    }
-    if (resolve(job.output) === resolve(job.input)) {
-      throw new Error(`Refusing to overwrite source master for track ${job.track.number}`);
-    }
-    const source = probeAudio(job.input);
-    const streams = source.streams ?? [];
-    const stream = streams[0] ?? {};
-    const lossless = ['flac', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le'].includes(stream.codec_name);
-    if (
-      streams.length !== 1 ||
-      stream.codec_type !== 'audio' ||
-      !lossless ||
-      Number(stream.channels) !== AUDIO_SPEC.channels ||
-      Number(stream.sample_rate) !== AUDIO_SPEC.sampleRate
-    ) {
-      throw new Error(
-        `Unexpected source format for ${job.input}: expected one lossless WAV/FLAC stereo ${AUDIO_SPEC.sampleRate} Hz stream`,
-      );
-    }
-    const sourceDuration = Number(source.format.duration);
-    if (
-      !Number.isFinite(sourceDuration) ||
-      Math.abs(sourceDuration - job.track.duration) > 0.001
-    ) {
-      throw new Error(
-        `Source duration mismatch for ${job.input}: ${sourceDuration} s vs ${job.track.duration} s`,
-      );
-    }
-    decodeAudio(job.input);
-    job.source = source;
   }
-
-  mkdirSync(audioDir, { recursive: true });
-
-  const results = [];
-  const created = [];
-  try {
-    for (const job of jobs) {
-      const { track, input, output, source } = job;
-      const sourceDuration = Number(source.format.duration);
-      const tags = expectedTags(track);
-      const metadata = Object.entries(tags).flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);
-      created.push(output);
-      runAudioTool('ffmpeg', [
-        '-v', 'error', '-xerror', '-nostdin', '-n', '-i', input,
-        '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
-        '-af', `volume=${UNIFORM_GAIN_DB}dB`,
-        '-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', `${TARGET_BITRATE / 1000}k`,
-        '-movflags', '+faststart', '-fflags', '+bitexact',
-        ...metadata, '-f', 'ipod', output,
-      ]);
-
-      const encoded = verifyEncodedAudio(output, { track, sourceDuration });
-      results.push({
-        number: String(track.number).padStart(2, '0'),
-        title: tags.title,
-        sourceBytes: statSync(input).size,
-        outputBytes: statSync(output).size,
-        sourceDuration,
-        encodedDuration: encoded.duration,
-        bitrate: encoded.bitrate,
-        truePeakDb: encoded.truePeakDb,
-      });
-    }
-  } catch (error) {
-    for (const file of created) {
-      if (existsSync(file)) unlinkSync(file);
-    }
-    throw error;
+  const candidates = [];
+  for (let steps = startSteps; steps <= maxSteps; steps += 1) {
+    candidates.push(steps === 0 ? 0 : -steps / 10);
   }
-
-  let outputTotal = 0;
-  for (const result of results) {
-    outputTotal += result.outputBytes;
-    console.log(
-      `${result.number} ${result.title}: ${result.outputBytes} B, ` +
-        `${Math.round(result.bitrate / 1000)} kb/s, ` +
-        `${result.sourceDuration.toFixed(6)} s -> ${result.encodedDuration.toFixed(6)} s, ` +
-        `true peak ${result.truePeakDb.toFixed(3)} dBTP`,
-    );
-  }
-  const duration = results.reduce((sum, result) => sum + result.sourceDuration, 0);
-  console.log(
-    `Total: ${results.length} tracks, ${duration.toFixed(3)} s, ` +
-      `${outputTotal} B (${Math.round((outputTotal * 8) / duration)} b/s avg), ` +
-      `target ${TARGET_BITRATE / 1000} kb/s AAC-LC, ` +
-      `uniform gain ${UNIFORM_GAIN_DB} dB, ceiling ${AUDIO_SPEC.maxTruePeakDb} dBTP`,
-  );
-  console.log(`Largest: ${Math.max(...results.map((result) => result.outputBytes))} B`);
+  return { startSteps, maxSteps, candidates };
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(`Error: ${error.message}`);
-  process.exitCode = 1;
+export function analyzeAlbumSources(album, tracks) {
+  const analyzed = [];
+  for (const track of tracks) {
+    const label = `track ${track.number} source (${track.source})`;
+    const info = probeAudio(track.sourcePath);
+    const errors = validateLosslessSource(info, track.source);
+    if (errors.length > 0) {
+      throw new Error(`Unsupported or invalid source for ${label}: ${errors.join('; ')}`);
+    }
+    const truePeakDb = measureDecodedTruePeak(track.sourcePath);
+    if (!isTruePeakMeasurement(truePeakDb)) {
+      throw new Error(`Invalid True Peak measurement for ${label}: ${String(truePeakDb)}`);
+    }
+    analyzed.push({
+      number: track.number,
+      source: track.source,
+      path: track.sourcePath,
+      bytes: statSync(track.sourcePath).size,
+      ...sourceSummary(info),
+      truePeakDb,
+    });
+  }
+  if (analyzed.length !== album.tracks.length) {
+    throw new Error(`Expected ${album.tracks.length} source tracks, analyzed ${analyzed.length}`);
+  }
+  return analyzed;
+}
+
+function removeOutputs(files) {
+  for (const file of files) {
+    if (existsSync(file)) unlinkSync(file);
+  }
+}
+
+export function encodeAlbumAudio({ album, analyzedSources, audioDir }) {
+  if (analyzedSources.length !== album.tracks.length) {
+    throw new Error(`Expected ${album.tracks.length} analyzed sources, got ${analyzedSources.length}`);
+  }
+  const sourceByNumber = new Map(analyzedSources.map((source) => [source.number, source]));
+  const tracksByNumber = new Map(album.tracks.map((track) => [track.number, track]));
+  for (const track of album.tracks) {
+    if (!sourceByNumber.has(track.number)) {
+      throw new Error(`Missing analyzed source for track ${track.number}`);
+    }
+  }
+
+  const outputPaths = album.tracks.map((track) => join(audioDir, `${pad2(track.number)}.m4a`));
+  for (const file of outputPaths) {
+    if (existsSync(file)) throw new Error(`Refusing to overwrite existing output: ${file}`);
+  }
+  mkdirSync(audioDir, { recursive: true });
+
+  for (const source of analyzedSources) {
+    if (!isTruePeakMeasurement(source.truePeakDb)) {
+      throw new Error(
+        `Invalid analyzed source true-peak measurement for track ${pad2(source.number)}: ${String(source.truePeakDb)}`,
+      );
+    }
+  }
+  const finiteSourcePeaks = analyzedSources
+    .map((source) => source.truePeakDb)
+    .filter((value) => value !== null);
+  const maxSourceTruePeakDb =
+    finiteSourcePeaks.length === 0 ? null : Math.max(...finiteSourcePeaks);
+  const plan = gainSearchPlan(maxSourceTruePeakDb);
+  if (plan.error) throw new Error(plan.error);
+
+  // Hottest source first catches a failing candidate without encoding every track.
+  const encodeOrder = [...analyzedSources].sort(
+    (a, b) =>
+      (b.truePeakDb === null ? -Infinity : b.truePeakDb) -
+      (a.truePeakDb === null ? -Infinity : a.truePeakDb),
+  );
+  const measurements = new Map();
+  let lastFailure = null;
+
+  for (let index = 0; index < plan.candidates.length; index += 1) {
+    const gainDb = plan.candidates[index];
+    measurements.clear();
+    let candidateWarnings = [];
+    let candidatePassed = true;
+    try {
+      for (const source of encodeOrder) {
+        const track = tracksByNumber.get(source.number);
+        const output = join(audioDir, `${pad2(track.number)}.m4a`);
+        runAudioTool('ffmpeg', encodingArgs({ input: source.path, output, gainDb, album, track }));
+        const inspected = inspectEncodedAudio(output, {
+          album,
+          track,
+          sourceDuration: source.duration,
+          sampleRate: source.sampleRate,
+        });
+        if (inspected.errors.length > 0) {
+          throw new Error(
+            `track ${pad2(track.number)} failed encoding verification: ${inspected.errors.join('; ')}`,
+          );
+        }
+        measurements.set(track.number, {
+          duration: inspected.duration,
+          bitrate: inspected.bitrate,
+          truePeakDb: inspected.truePeakDb,
+          bytes: inspected.bytes,
+        });
+        candidateWarnings = [...new Set([...candidateWarnings, ...inspected.warnings])];
+        if (!inspected.passesTruePeak) {
+          candidatePassed = false;
+          lastFailure = {
+            gainDb,
+            track: track.number,
+            truePeakDb: inspected.truePeakDb,
+          };
+          break;
+        }
+      }
+    } catch (error) {
+      removeOutputs(outputPaths);
+      throw error;
+    }
+
+    if (candidatePassed) {
+      if (measurements.size !== album.tracks.length) {
+        removeOutputs(outputPaths);
+        throw new Error('Internal error: candidate passed without measuring every track');
+      }
+      return {
+        gainDb,
+        attempts: index + 1,
+        maxSourceTruePeakDb,
+        warnings: candidateWarnings,
+        tracks: album.tracks.map((track) => ({
+          number: track.number,
+          ...measurements.get(track.number),
+        })),
+      };
+    }
+    removeOutputs(outputPaths);
+  }
+
+  const detail = lastFailure
+    ? `last candidate ${formatGainDb(lastFailure.gainDb)} dB failed on track ${pad2(lastFailure.track)} at ${lastFailure.truePeakDb.toFixed(3)} dBTP`
+    : 'no candidate gain was tested';
+  throw new Error(
+    `No uniform gain reduction within 0..${AUDIO_SPEC.maxGainReductionDb} dB kept decoded AAC True Peak at or below ${AUDIO_SPEC.maxTruePeakDb} dBTP (${detail}); inspect the lossless sources or treat a standard change as a separate decision`,
+  );
+}
+
+function main() {
+  const [sourceArg, outputArg] = process.argv.slice(2);
+  if (!sourceArg || !outputArg) {
+    console.error('Usage: node tools/encode-audio.mjs <source-album-dir> <output-album-dir>');
+    process.exit(1);
+  }
+  const loaded = loadSourceAlbum(sourceArg);
+  const outputRoot = resolve(outputArg);
+  if (outputRoot === loaded.sourceRoot || outputRoot.startsWith(`${loaded.sourceRoot}/`)) {
+    throw new Error('Output directory must not be inside the source album directory');
+  }
+  audioToolVersions();
+  const analyzed = analyzeAlbumSources(loaded.manifest, loaded.tracks);
+  const result = encodeAlbumAudio({
+    album: loaded.manifest,
+    analyzedSources: analyzed,
+    audioDir: join(outputRoot, 'audio'),
+  });
+  for (const track of result.tracks) {
+    const trackMeta = loaded.manifest.tracks.find((entry) => entry.number === track.number);
+    console.log(
+      `${pad2(track.number)} ${trackMeta.title}: ${track.bytes} B, ` +
+        `${Math.round(track.bitrate / 1000)} kb/s, ${track.duration.toFixed(6)} s, ` +
+        `true peak ${formatTruePeakDb(track.truePeakDb)}`,
+    );
+  }
+  for (const warning of result.warnings) console.warn(`WARNING: ${warning}`);
+  console.log(
+    `Encoded ${result.tracks.length} AAC-LC 256 kb/s track(s), uniform gain ${formatGainDb(result.gainDb)} dB, ` +
+      `search attempts ${result.attempts}, ceiling ${AUDIO_SPEC.maxTruePeakDb} dBTP.`,
+  );
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`Error: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
