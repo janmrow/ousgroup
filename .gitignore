@@ -1,6 +1,7 @@
 /19-22.zip
 /.work/
 *.[Ww][Aa][Vv]
+*.[Ff][Ll][Aa][Cc]
 node_modules/
 cypress/screenshots/
 cypress/videos/

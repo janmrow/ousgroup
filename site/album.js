@@ -6,11 +6,7 @@ const buildTrack = (number, title, duration, mixMaster, bonus = false) => {
     duration,
     mixMaster,
     bonus,
-    sources: {
-      opus: `audio/${stem}.ogg`,
-      flac: `audio/${stem}.flac`,
-      mp3: `audio/${stem}.mp3`,
-    },
+    src: `audio/${stem}.m4a`,
   };
 };
 
