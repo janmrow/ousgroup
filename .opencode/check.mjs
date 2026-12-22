@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 
-const env = { ...process.env }
-delete env.OPENCODE_DISABLE_PROJECT_CONFIG
+// Inherit the environment: stripping OPENCODE_DISABLE_PROJECT_CONFIG would hide a
+// project-config bypass in either the shared service or standalone mode.
 const json = (...args) => JSON.parse(execFileSync('opencode', args, {
-  encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024, env
+  encoding: 'utf8', timeout: 30000, maxBuffer: 8 * 1024 * 1024
 }))
 
 const provider = 'opencode-go'
@@ -46,7 +46,10 @@ const prohibited = [
   'git push origin main', 'git push main', 'git push -u origin main', 'git push origin HEAD:main',
   'git push origin refs/heads/main', 'git push origin main --force',
   'git push origin --delete feature', 'git push origin -d feature', 'git push origin :feature',
-  'git push --prune origin', 'gh pr merge 1', 'gh pr merge'
+  'git push --prune origin', 'gh pr merge 1', 'gh pr merge',
+  'git diff --output=/tmp/probe main..HEAD --', 'git log --output=/tmp/probe --oneline',
+  'git show --output=/tmp/probe HEAD', 'git diff --ext-diff main..HEAD',
+  'git diff --textconv main..HEAD', 'git diff --no-index /tmp/a /tmp/b'
 ]
 
 // Mirrors OpenCode 2.x wildcard matching: anchored * and ?, and a trailing " *"
@@ -104,9 +107,12 @@ assert.deepEqual(
   'only the Go provider may be allowed'
 )
 
-const visible = output => output.filter(a => !a.hidden)
+const visible = output => output.filter(a => !a.hidden).sort((a, b) => a.id.localeCompare(b.id))
 const agents = visible(json('debug', 'agents', '--standalone'))
-assert.deepEqual(agents.map(a => a.id).sort(), Object.keys(expected).sort(), 'visible roles')
+const shared = visible(json('debug', 'agents'))
+assert.deepEqual(shared, agents,
+  'Shared OpenCode server differs from standalone (project-config bypass or stale config)')
+assert.deepEqual(agents.map(a => a.id), Object.keys(expected).sort(), 'visible roles')
 
 for (const { id, mode, model, permissions } of agents) {
   const [modelId, expectedMode] = expected[id]
@@ -144,12 +150,18 @@ for (const { id, mode, model, permissions } of agents) {
   } else {
     assert.equal(effect('external_directory', '/tmp/opencode/probe'), 'deny', id + ' external directory')
     assert.equal(effect('question', '*'), 'deny', id + ' must not ask the user')
-    for (const command of ['git status --short', 'git rev-parse HEAD']) {
+    for (const command of [
+      'git status --short', 'git rev-parse HEAD', 'git diff --stat HEAD',
+      'git log --oneline -5', 'git show --stat HEAD'
+    ]) {
       assert.equal(shell(command), 'allow', id + ' read-only inspection: ' + command)
     }
     for (const command of [
       'printf probe', 'node --test', 'touch probe', 'git add AGENTS.md', 'git commit -m probe',
-      'git push origin feature', 'git status --short > probe', 'git log --oneline 2>&1'
+      'git push origin feature', 'git status --short > probe', 'git log --oneline 2>&1',
+      'git diff --output=/tmp/probe main..HEAD --', 'git log --output=/tmp/probe --oneline',
+      'git show --output=/tmp/probe HEAD', 'git diff --ext-diff main..HEAD',
+      'git diff --textconv main..HEAD', 'git diff --no-index /tmp/a /tmp/b'
     ]) {
       assert.equal(shell(command), 'deny', id + ' restricted command: ' + command)
     }

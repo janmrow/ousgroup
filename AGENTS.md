@@ -17,9 +17,10 @@ masters, protected credential files or system configuration.
   skill `ponytail` once per session before programming; for UI work also load
   `impeccable-ousgroup` once per session. Inspect existing code and platform
   capabilities first; add a dependency only when it solves a concrete problem.
-- `tester` is a subagent engaged when a behaviour change carries meaningful
-  risk. It receives the original goal first, derives risks and the smallest
-  distinguishing test, and may edit only `tests/` (including subdirectories).
+- `tester` is a subagent engaged before implementation when a change carries
+  meaningful risk. It receives the original goal first, derives risks and the
+  smallest distinguishing test, and may edit only `tests/` (including
+  subdirectories).
   It never changes product code or configuration, never weakens assertions and
   does not run the repository test suite; developer runs commands and reports
   the exact command, exit code, relevant output and SHA. Load `ponytail` once
@@ -38,13 +39,15 @@ masters, protected credential files or system configuration.
   Mark unobserved states explicitly.
 
 Only developer delegates, one level deep; subagents never delegate further.
-Load each required skill at most once per session. If a skill or role is
+Keep subagent evidence inside the ignored `.work/` directory; never force-add
+it. Load each required skill at most once per session. If a skill or role is
 missing, say so and continue without faking it.
 
 ## Delivery workflow
 
 1. Read the request and the code it touches. Record BASE, decide the smallest
-   complete change boundary and its verification method. Make ordinary
+   complete change boundary and its verification method. If the change carries
+   meaningful risk, engage `tester` before implementation. Make ordinary
    engineering decisions independently; ask the user only about genuinely
    consequential or blocking choices.
 2. Create a task branch from `origin/main` (for example `agent/<short-slug>`)
@@ -55,16 +58,18 @@ missing, say so and continue without faking it.
    behaviour and manual listening claims. Run the appropriate final checks
    once per unchanged candidate (for repository changes normally `npm test`);
    do not infer hardware, browser or audible playback you did not observe.
-4. Engage `tester` when relevant and `ux` only for UI changes. Obtain fresh
-   independent review for material changes; every new commit invalidates a
-   previous verdict for that commit. Batch meaningful corrections and default
-   to at most two corrective rounds after the initial review. Never repeat an
-   unsuccessful action without a new approach or evidence.
-5. Push the task branch non-force and open or update a pull request against
-   `main` automatically unless the task explicitly excludes publication.
-   Report the PR URL and CI status; do not poll CI indefinitely. Never
-   force-push, push directly to `main`, delete a remote branch, or merge or
-   auto-merge a pull request.
+4. Engage `ux` only for UI changes. Obtain fresh independent review for
+   material changes; every new commit invalidates a previous verdict for that
+   commit. Never present a candidate as ready while review blockers remain
+   unresolved. Batch meaningful corrections and default to at most two
+   corrective rounds after the initial review. Never repeat an unsuccessful
+   action without a new approach or evidence.
+5. Verify the task branch, then push to the explicit destination
+   `origin <task-branch>` non-force (never a bare, `HEAD` or inferred push),
+   and open or update a pull request against `main` automatically unless the
+   task explicitly excludes publication. Report the PR URL and CI status; do
+   not poll CI indefinitely. Never force-push, push directly to `main`, delete
+   a remote branch, or merge or auto-merge a pull request.
 
 Any needed reply should be short and factual: outcome, verification performed,
 limitations or risks, and PR/CI status. Permission and agent-instruction

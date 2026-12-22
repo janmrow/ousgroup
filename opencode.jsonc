@@ -53,6 +53,12 @@
     { "action": "tool.use", "resource": "shell:poweroff *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git reset --hard *", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git clean *", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git diff *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git log *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git show *--out*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git *--ext-diff*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git *--textconv*", "effect": "deny" },
+    { "action": "tool.use", "resource": "shell:git *--no-index*", "effect": "deny" },
 
     { "action": "tool.use", "resource": "shell:git push *--force*", "effect": "deny" },
     { "action": "tool.use", "resource": "shell:git push -f*", "effect": "deny" },
