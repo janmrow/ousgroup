@@ -62,10 +62,13 @@ then identify its artist, title, artwork and tracklist.
 - Future albums are imported from lossless WAV/FLAC masters with a documented
   source manifest using `npm run import:album -- <source-dir> [--dry-run]
   [--replace]`. The importer validates metadata/paths, analyzes actual source
-  codecs/rates/channels, encodes once per track from lossless sources, derives a
-  bounded album-specific uniform gain reduction on a 0.1 dB grid (0–12 dB cap)
-  from decoded AAC True Peak (never reusing an earlier album's gain), converts
-  supplied artwork to WebP sRGB without cropping/stretching/recoloring/upscaling
+  codecs/rates/channels, encodes tracks from lossless sources (re-encoding from
+  lossless sources for each bounded uniform-gain candidate), derives a bounded
+  album-specific uniform gain reduction on a 0.1 dB grid (0–12 dB cap) from
+  decoded AAC True Peak (never reusing an earlier album's gain), converts
+  supplied artwork to WebP preserving its RGB pixel values (sRGB expected;
+  embedded ICC/metadata profiles are stripped without color-managed conversion)
+  without cropping/stretching/recoloring/upscaling
   (cover cap ~1200 px longest side, optional back ~1920 px, responsive cover
   variants), stages and verifies everything, writes `reports/<id>.json` outside
   the site, then atomically updates the album directory and catalog with rollback

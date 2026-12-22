@@ -424,8 +424,19 @@ export function verifyAlbumDirectory(albumDir, expectedId) {
   } catch (error) {
     return { errors: [`albums/${expectedId}: ${error.message}`], files: [], album: null, manifestValid: false };
   }
-  const manifestPath = resolveJsonFile(root, manifestRel, 'album.json');
-  const album = readJsonFile(manifestPath, 'album.json');
+  let manifestPath;
+  let album;
+  try {
+    manifestPath = resolveJsonFile(root, manifestRel, 'album.json');
+    album = readJsonFile(manifestPath, 'album.json');
+  } catch (error) {
+    return {
+      errors: [`albums/${expectedId}/album.json: ${error.message}`],
+      files: [manifestRel],
+      album: null,
+      manifestValid: false,
+    };
+  }
   const manifestErrors = validatePublishedAlbumManifest(album);
   if (manifestErrors.length > 0) {
     errors.push(...manifestErrors.map((error) => `albums/${expectedId}/${error}`));

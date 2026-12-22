@@ -99,17 +99,6 @@ export function probeImage(file) {
   }
 }
 
-export function decodeAudio(file) {
-  try {
-    runAudioTool('ffmpeg', [
-      '-v', 'error', '-xerror', '-nostdin', '-i', file,
-      '-map', '0:a:0', '-f', 'null', '-',
-    ]);
-  } catch (error) {
-    throw new Error(`${basename(file)}: ${error.message}`);
-  }
-}
-
 export function measureDecodedTruePeak(file) {
   try {
     return parseTruePeakOutput(
@@ -174,8 +163,9 @@ export function inspectEncodedAudio(
   file,
   { album, track, sourceDuration = track?.duration, sampleRate } = {},
 ) {
+  // ebur128 traverses the full decoded stream with -xerror while collecting
+  // per-frame peaks, so a separate decode-to-null pass would decode twice.
   const truePeakDb = measureDecodedTruePeak(file);
-  decodeAudio(file);
   const info = probeAudio(file);
   const bytes = statSync(file).size;
   const errors = validateAudioInfo(info, {
@@ -230,7 +220,6 @@ export function verifyAlbumAudio(albumDir, album, log = console.log) {
   let totalBytes = 0;
   let passed = 0;
   for (const track of album.tracks) {
-    const stem = String(track.number).padStart(2, '0');
     let file;
     try {
       file = resolveContainedFile(root, track.src, `track ${track.number} audio`).path;

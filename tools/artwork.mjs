@@ -1,6 +1,8 @@
 // Artwork derivatives: WebP at high quality, original aspect ratio, no
 // upscaling, capped longest side. Uses FFmpeg/libwebp already required for
-// album preparation; original source artwork is never modified.
+// album preparation; original source artwork is never modified. Supplied RGB
+// pixel values are preserved with metadata/embedded profiles stripped (sRGB is
+// expected; non-sRGB ICC profiles are not color-managed/converted).
 import { existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { basename, join } from 'node:path';
 

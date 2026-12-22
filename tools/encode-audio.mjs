@@ -16,7 +16,6 @@ import {
 import { loadSourceAlbum } from './catalog.mjs';
 import {
   audioToolVersions,
-  decodeAudio,
   inspectEncodedAudio,
   measureDecodedTruePeak,
   probeAudio,
@@ -54,7 +53,6 @@ export function analyzeAlbumSources(album, tracks) {
     if (errors.length > 0) {
       throw new Error(`Unsupported or invalid source for ${label}: ${errors.join('; ')}`);
     }
-    decodeAudio(track.sourcePath);
     const truePeakDb = measureDecodedTruePeak(track.sourcePath);
     if (!Number.isFinite(truePeakDb)) {
       throw new Error(`No finite True Peak measurement for ${label}`);

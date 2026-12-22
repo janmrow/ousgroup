@@ -183,6 +183,7 @@ export function publishAlbum({
   albumId,
   replace = false,
   rename = renameSync,
+  removeSync = rmSync,
 }) {
   const albumDest = join(siteRoot, 'albums', albumId);
   const catalogPath = join(siteRoot, 'catalog.json');
@@ -250,31 +251,38 @@ export function publishAlbum({
     }
     if (movedNewReport) {
       attempt(() => {
-        if (existsSync(reportDest)) rmSync(reportDest, { force: true });
+        if (existsSync(reportDest)) removeSync(reportDest, { force: true });
         movedNewReport = false;
       });
     }
     if (movedOldReport) {
       attempt(() => {
+        if (!existsSync(backupReport)) {
+          throw new Error(`Missing previous report backup during rollback: ${backupReport}`);
+        }
         rename(backupReport, reportDest);
         movedOldReport = false;
       });
     }
     if (movedNewAlbum) {
       attempt(() => {
-        if (existsSync(albumDest)) rmSync(albumDest, { recursive: true, force: true });
+        if (existsSync(albumDest)) removeSync(albumDest, { recursive: true, force: true });
         movedNewAlbum = false;
       });
     }
     if (movedOldAlbum) {
       attempt(() => {
-        if (existsSync(backupAlbum)) rename(backupAlbum, albumDest);
+        if (!existsSync(backupAlbum)) {
+          throw new Error(`Missing previous album backup during rollback: ${backupAlbum}`);
+        }
+        rename(backupAlbum, albumDest);
         movedOldAlbum = false;
       });
     }
     if (rollbackErrors.length > 0) throw new Error(rollbackErrors.join('; '));
   };
 
+  let verification;
   try {
     if (replace) {
       rename(albumDest, backupAlbum);
@@ -292,21 +300,35 @@ export function publishAlbum({
       rename(stagedCatalog, catalogPath);
       committedCatalog = true;
     }
-    const verification = verifySiteCatalog(siteRoot, { reportsDir });
+    verification = verifySiteCatalog(siteRoot, { reportsDir });
     if (verification.errors.length > 0) {
       throw new Error(`Published site failed catalog verification: ${verification.errors.join('; ')}`);
     }
-    if (movedOldAlbum) rmSync(backupAlbum, { recursive: true, force: true });
-    if (movedOldReport) rmSync(backupReport, { force: true });
-    return verification;
   } catch (error) {
     try {
       rollback();
     } catch (rollbackError) {
-      throw new Error(`${error.message}; rollback failed: ${rollbackError.message}`);
+      const wrapped = new Error(
+        `${error.message}; rollback failed: ${rollbackError.message}. ` +
+          `Recovery backups and any catalog restore file were preserved in ${stagingRoot}`,
+      );
+      wrapped.rollbackFailed = true;
+      wrapped.stagingRoot = stagingRoot;
+      throw wrapped;
     }
     throw error;
   }
+
+  // Publication is verified and committed. Backup cleanup is best-effort and
+  // must never trigger rollback of the new release; staging cleanup by the
+  // caller removes any leftover backup files.
+  try {
+    if (movedOldAlbum) removeSync(backupAlbum, { recursive: true, force: true });
+    if (movedOldReport) removeSync(backupReport, { force: true });
+  } catch {
+    // Ignore cleanup errors after commit; the new release remains valid.
+  }
+  return verification;
 }
 
 function estimatePublication(album, analyzedSources, artworkAnalysis) {
@@ -489,6 +511,7 @@ export function importAlbum({
     stagingBase,
     `import-${loaded.manifest.id}-${process.pid}-${randomBytes(6).toString('hex')}`,
   );
+  let preserveStaging = false;
   try {
     mkdirSync(stagingBase, { recursive: true });
     mkdirSync(stagingRoot);
@@ -567,13 +590,24 @@ export function importAlbum({
       report,
       verification: publication,
     };
+  } catch (error) {
+    if (error?.rollbackFailed) preserveStaging = true;
+    throw error;
   } finally {
-    if (existsSync(stagingRoot)) rmSync(stagingRoot, { recursive: true, force: true });
-    if (!stagingBaseExisted && existsSync(stagingBase)) {
-      try {
-        if (readdirSync(stagingBase).length === 0) rmdirSync(stagingBase);
-      } catch {
-        // Best-effort cleanup of the empty staging parent.
+    if (!preserveStaging) {
+      if (existsSync(stagingRoot)) {
+        try {
+          rmSync(stagingRoot, { recursive: true, force: true });
+        } catch (error) {
+          log(`WARNING: could not remove staging directory ${stagingRoot}: ${error.message}`);
+        }
+      }
+      if (!stagingBaseExisted && existsSync(stagingBase)) {
+        try {
+          if (readdirSync(stagingBase).length === 0) rmdirSync(stagingBase);
+        } catch {
+          // Best-effort cleanup of the empty staging parent.
+        }
       }
     }
   }

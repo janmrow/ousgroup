@@ -58,9 +58,10 @@ lossless 44.1 kHz 16-bit stereo WAV masters with a single uniform **−3.7 dB**
 gain reduction (`volume=-3.7dB`) determined in PR #7, keeping decoded AAC True
 Peak at or below **−1.0 dBTP**. No compression, limiting, EQ, per-track
 normalization, noise reduction, restoration or remastering was applied; original
-masters remained untouched and outside the repository. FFmpeg 8.0.1 native AAC
-reproduces these files deterministically. Full measurements, SHA-256 checksums and
-warnings are in [`reports/19-22.json`](reports/19-22.json).
+masters remained untouched and outside the repository. FFmpeg 8.0.1 versions,
+measured parameters, warnings and SHA-256 checksums are recorded in
+[`reports/19-22.json`](reports/19-22.json). Re-encoding determinism is not claimed
+or tested here.
 
 | File | Bytes | Stream bitrate | Source TP | Corrected AAC TP |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,9 +99,11 @@ output; it never reuses an earlier album's gain or silently relaxes the ceiling.
 
 ## Artwork
 
-Artwork standard version 1 (`docs/ARTWORK_STANDARD.md`): WebP sRGB derivatives
-from supplied originals, original aspect ratio preserved, no crop/stretch/recolor
-/upscale; front cover capped around 1200 px longest side with smaller responsive
+Artwork standard version 1 (`docs/ARTWORK_STANDARD.md`): WebP derivatives from
+supplied originals in their RGB pixel values (sRGB is expected for supplied
+artwork; embedded color profiles/metadata are stripped without color-managed ICC
+conversion), original aspect ratio preserved, no crop/stretch/recolor/upscale;
+front cover capped around 1200 px longest side with smaller responsive
 variants (128/320/640) and optional back artwork capped around 1920 px. Originals
 stay outside the published site and are never modified. `19-22` retains its
 existing sRGB WebP front derivatives named `cover.webp` (960 px) and

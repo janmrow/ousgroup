@@ -5,8 +5,11 @@ outside the published site and are never modified or discarded.
 
 ## Distribution assets
 
-- Format: WebP, high quality (importer uses FFmpeg/libwebp quality 82, sRGB pixel
-  values, metadata stripped). Device-specific formats, external URLs, recoloring,
+- Format: WebP, high quality (importer uses FFmpeg/libwebp quality 82 on the
+  supplied RGB pixel values, metadata/embedded profiles stripped). sRGB is the
+  expected color space for supplied artwork; wide-gamut/non-sRGB ICC profiles
+  are not color-managed or converted, so confirm unusual source profiles
+  manually before release. Device-specific formats, external URLs, recoloring,
   cropping, stretching, redrawing or upscaling are not used.
 - Front cover: `artwork/cover.webp`, original aspect ratio preserved, longest side
   capped at approximately **1200 px** (the importer never upscales a smaller
