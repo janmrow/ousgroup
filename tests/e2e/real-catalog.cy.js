@@ -327,6 +327,24 @@ describe('real catalog smoke (unstubbed)', () => {
         });
       };
 
+      // UX blocker: a multi-line title must not push .album-meta under the
+      // fixed transport at scroll 0 in short landscape (bisected glyphs at
+      // 1024x360). Checked before any cover scrolling, at both heights.
+      const expectAlbumMetaClearAtScrollTop = (viewportLabel) => {
+        cy.scrollTo('top');
+        cy.window().should((win) => {
+          const doc = win.document;
+          const meta = doc.querySelector('[data-album-meta]').getBoundingClientRect();
+          const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+          expect(win.scrollY, `${id} ${viewportLabel}: album meta checked at scroll top`).to.be.lte(1);
+          expect(meta.height, `${id} ${viewportLabel}: album meta height`).to.be.gt(0);
+          expect(meta.top, `${id} ${viewportLabel}: album meta top inside viewport`).to.be.gte(0);
+          expect(meta.bottom, `${id} ${viewportLabel}: album meta fully above transport`).to.be.lte(
+            transport.top - 4,
+          );
+        });
+      };
+
       cy.viewport(568, 320);
       cy.visit(`/ousgroup/?album=${id}`);
       cy.get('[data-album-view]').should('be.visible');
@@ -335,6 +353,7 @@ describe('real catalog smoke (unstubbed)', () => {
         expect($img.prop('complete'), `${id} 568x320: cover complete`).to.eq(true);
         expect($img.prop('naturalWidth'), `${id} 568x320: cover loaded`).to.be.gt(0);
       });
+      expectAlbumMetaClearAtScrollTop('568x320');
       expectCoverReachable('568x320');
 
       // Past the intro: first track row and transport controls are
@@ -355,6 +374,7 @@ describe('real catalog smoke (unstubbed)', () => {
 
       // Wider short landscape hits the desktop/sticky-intro sizing path.
       cy.viewport(1024, 360);
+      expectAlbumMetaClearAtScrollTop('1024x360');
       expectCoverReachable('1024x360');
 
       // Rotate/resize back to portrait on the same document: the tall

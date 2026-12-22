@@ -848,6 +848,11 @@ input[type="range"]:focus-visible {
   .album-intro {
     position: static;
   }
+
+  .album-title {
+    font-size: 2rem;
+    line-height: 1.1;
+  }
 }
 
 @media (max-width: 22.5em) {

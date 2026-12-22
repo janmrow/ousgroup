@@ -181,7 +181,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,451,663 bytes (171.5 MB decimal; 21.4% of
+  published site tree is 60 files, 171,451,728 bytes (171.5 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
@@ -195,7 +195,8 @@ then identify its artist, title, artwork and tracklist.
   sepia/gold for `nwp`, and numbered rhythm guide the tracklist without
   duplicating the printed list). The main cover has a practical 120 px minimum
   width bounded by the available column, and short landscape viewports relax the
-  desktop sticky intro so the natural-proportion artwork scrolls into view.
+  desktop sticky intro and compact the title so album metadata stays clear of
+  the transport while the natural-proportion artwork scrolls into view.
   Responsive `sizes` mirrors that width formula. The UI remains Polish,
   mobile-first, keyboard accessible with visible focus and a live status region.
 

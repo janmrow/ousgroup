@@ -279,10 +279,11 @@ link.
   100%`), so height-constrained short landscape viewports cannot collapse it to
   zero while normal portrait and desktop sizes are unchanged; responsive
   `sizes` mirrors the formula. On short wide viewports (`min-width: 860px` and
-  `max-height: 32rem`) the intro stops being sticky and scrolls naturally, so
-  the full artwork and touch controls remain reachable without requiring the
-  whole intro above the fold. Original aspect ratio is preserved without
-  cropping.
+  `max-height: 32rem`) the intro stops being sticky, scrolls naturally and uses
+  a compact two-rem title so the album metadata line stays clear of the
+  transport at scroll top, while the full artwork and touch controls remain
+  reachable without requiring the whole intro above the fold. Original aspect
+  ratio is preserved without cropping.
 
 ## Compatibility and limitations
 
@@ -386,7 +387,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,451,663 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,451,728 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -429,8 +430,9 @@ independent of FFmpeg.
   plays track 01 of every published album on its canonical M4A, asserts complete
   covers above the transport with manifest proportions at 1280×720 and 320×568,
   and checks short landscape 568×320 and 1024×360 covers (width floor ≥120 px,
-  natural aspect, reachable full artwork/first row/play control, no overflow)
-  with portrait resize restore on both releases.
+  natural aspect, album metadata clear above the transport at scroll top,
+  reachable full artwork/first row/play control, no overflow) with portrait
+  resize restore on both releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
