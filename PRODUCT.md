@@ -15,35 +15,77 @@ then identify its artist, title, artwork and tracklist.
 
 ## Known facts
 
-- OusGroup is an independent music project. The current catalog contains one
-  release: the 2026 album `19:22` by `Tech` (ten tracks; mix/master credits from
-  the supplied tracklist are Mix & Master: Michos for 01 and 03–09, Tech for 02,
-  Hugiz for 10; track 10 is marked Bonus Track).
+- OusGroup is an independent music project. The current catalog contains two
+  releases in presentation order:
+  - the 2026 album `19:22` by `Tech` (album id `19-22`, ten tracks; mix/master
+    credits from the supplied tracklist are Mix & Master: Michos for 01 and
+    03–09, Tech for 02, Hugiz for 10; track 10 is marked Bonus Track).
+  - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 33 tracks; track 33
+    `Mantua` is a Bonus Track). `releaseDate` is omitted because the supplied
+    artwork and file metadata do not establish an unambiguous release year
+    (the front cover carries a `NIELEGAL II 2015` mark and the bonus WAV carries
+    a 2016 creation date); the catalog shows a neutral `—`. Its display
+    tracklist follows the supplied back cover, which resolves filename
+    differences for tracks 04 (`Wsiadasz?`), 18 (`Wszystko FUNKcjonuje jak
+    należy`), 22 (`Czy jeszcze to odzyskam?`), 23 (`Co się dzieje z Techem?`)
+    and 27 (`Ślady Feat. Łysy`). Album credit `Wykonawcy: Tech x Łysy` comes from
+    the cover; producer credits come from the supplied track filenames
+    (`Produkcja: Łysy` except tracks 10, 20 and 32; `Mantua` credits Łysy,
+    Dj Monk and DarkBeatz). The release supplies front and back artwork as
+    published WebP assets; the back artwork is a release asset and is not
+    downloaded by the runtime.
 - `19:22` is the album title, not a duration or elapsed-time display.
-- The site is a static, data-driven multi-album player under `/ousgroup/`:
-  `site/catalog.json` lists album IDs in presentation order; each release is a
-  self-contained directory `site/albums/<id>/` with `album.json`, `artwork/*.webp`
-  and audio `audio/NN.m4a`. Album-specific title/artist/track facts are not
-  hardcoded in application logic. Plain HTML, CSS and JavaScript modules, one
-  native audio element, relative URLs, no external fonts, no runtime dependencies
-  and no backend; album/artwork URLs resolve relative to each album manifest.
-- With one catalog entry the listener experience stays the current simple page
-  with no release picker or empty navigation. With multiple entries a restrained
-  native `<select>` labelled "Wybierz album" appears above the album heading,
-  with options in catalog order (`artist – title · year`); single-album behavior
-  remains otherwise unchanged. All album manifests are fetched at boot (small
-  metadata only) to populate the picker without duplicating metadata in the
-  catalog; audio and artwork are not downloaded by browsing the picker, and audio
-  is only requested on a playback gesture.
-- Selecting another album stops the previous playback, starts the selected album
-  idle at track 01, never autoplays, keeps volume/muted preference, updates
-  artwork/title/meta/tracklist/credits/document title/Media Session, and keeps
-  previous/next/automatic progression/ended replay within the active album.
+- The site is a static, data-driven multi-album catalog and player under
+  `/ousgroup/`: `site/catalog.json` lists album IDs in presentation order; each
+  release is a self-contained directory `site/albums/<id>/` with `album.json`,
+  `artwork/*.webp` and audio `audio/NN.m4a`. Album-specific title/artist/track
+  facts are not hardcoded in application logic. Plain HTML, CSS and JavaScript
+  modules, one native audio element, relative URLs, no external fonts, no runtime
+  dependencies and no backend; album/artwork URLs resolve relative to each album
+  manifest. Adding a catalog entry makes a future release appear automatically
+  without an application change.
+- With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog
+  (`Albumy`) in catalog order: one native link (`?album=<id>`) per release
+  covers an uncropped front-cover image with responsive `srcset`/`sizes` from
+  the manifest and a caption (`artist – title`, then year or `—` when no
+  `releaseDate`). Two releases sit side by side on desktop and stack on narrow
+  screens; no transport, skip link or picker appears on the catalog, and no
+  bottom transport space is reserved. The catalog requests only front-cover
+  artwork, never audio or back artwork. Opening a release uses real relative
+  URLs and the History API (`?album=<id>` album view, `./` “Wszystkie albumy”
+  back link) with `popstate` support for Back/Forward, reload and direct entry;
+  direct album entry requests only that album's front artwork. Unknown or
+  malformed album IDs fall back to the catalog with a short Polish explanation
+  without echoing the input or constructing media paths from it.
+- With one catalog entry the existing single-release shortcut remains: the
+  album opens directly at `/ousgroup/` with no catalog view and no back link.
+  All album manifests are fetched at boot (small metadata only) so invalid
+  manifests fail closed with the existing all-or-retry Polish error notice and
+  explicit retry; loading/error notices and the live region are shared outside
+  the transport and remain accessible on both catalog and album views. Focus
+  returns to the originating catalog link (and saved scroll position) on return.
+- Opening or switching an album starts it idle at track 01, never autoplays and
+  keeps volume/muted preference in the document. Only explicit playback intent
+  requests audio. Returning to the catalog stops playback, pauses and clears the
+  audio source, invalidates pending play/seek/artwork work, clears Media Session
+  metadata and stale announcements, resets the theme, and prevents global Space,
+  media keys, stale promises/events or `pageshow` from restarting hidden
+  playback; same-view anchors and focus changes do not interrupt playback.
   Stale audio events, play() promises, seek previews and load attempts are
-  guarded; catalog or album manifest loading failures disable the transport and
-  show a Polish error with an explicit retry rather than a functional-looking
-  player. Artwork load failure keeps a surface box with the supplied alt text and
-  never shows a previous album's cover.
+  guarded; track selection, previous/next, automatic progression, ended replay,
+  seeking, retry and Media Session stay within the active album. Track-level
+  artwork load failure keeps a surface box with the supplied alt text and never
+  shows a previous album's cover; catalog cover failure keeps the caption link
+  readable and usable with the alt text fallback.
+- The `nwp` album view uses a small scoped palette derived from its sepia/olive
+  front artwork (`html[data-album-theme="nwp"]`) covering page, transport, focus,
+  selected track, seek and `meta[name="theme-color"]` (`#1e1a12`), reset on exit
+  and on the catalog. `19-22` and any future album without a scoped theme keep
+  the default dark teal/burnt-orange palette and `#072125` theme color; there are
+  no schema fields and no runtime color extraction. The catalog itself keeps the
+  default palette. The `19:22` album layout/colors/tracklist/controls are
+  preserved apart from the minimal `Wszystkie albumy` back link; picker-specific
+  `data-multi` cover sizing is removed.
 - Audio standard version 1: every track is delivered once as AAC-LC with the
   mandatory 256 kb/s encoder target (`-b:a 256k`) in an M4A/MP4 container
   (`mp4a`, major brand M4A), stereo, source sample rate preserved without
@@ -66,6 +108,26 @@ then identify its artist, title, artwork and tracklist.
   the sRGB WebP cover derivatives (128/320/640/960 px). Source masters remain
   outside the repository; their clipping and decoded True Peak facts are recorded
   in `reports/19-22.json`.
+- `nwp` was imported through the existing pipeline with its own album-wide
+  uniform gain reduction of **−4.6 dB** selected after 19 bounded gain-search
+  attempts (never copied from `19-22`). It delivers 33 AAC-LC 44.1 kHz stereo M4A
+  files (256 kb/s target, fast start, complete decode, decoded True Peak
+  −25.849 to −1.330 dBTP), 97,224,204 audio bytes, measured bitrate 227.5–271.2
+  kb/s (tracks 10, 20 and 32 carry the diagnostic low-bitrate warning below
+  240 kb/s), plus front WebP cover 1200×1148 with 128×122/320×306/640×612
+  variants and back WebP 1801×1417; all facts, source/output hashes, warnings and
+  measurements are in `reports/nwp.json`. The supplied sources were 32 32-bit
+  float WAV files and one 24-bit PCM WAV (33 tracks total); because audio
+  standard v1 accepts 16/24/32-bit integer PCM
+  (`pcm_s16le`/`pcm_s24le`/`pcm_s32le`) or FLAC, the
+  original float masters were retained unmodified locally and the importer
+  encoded prepared 32-bit PCM WAV source copies converted with FFmpeg
+  `-c:a pcm_s32le` without gain/EQ/filters (in-range samples differ by at most
+  1 LSB, samples beyond ±1.0 in the float masters clip at integer full scale).
+  Both supplied JPEG artworks carried embedded ICC profiles (3144 bytes) and are
+  sRGB; WebP derivatives preserve RGB values with profiles stripped without
+  color-managed conversion, and the import report records the manual sRGB
+  confirmation warning.
 - Future albums are imported from lossless WAV/FLAC masters with a documented
   source manifest using `npm run import:album -- <source-dir> [--dry-run]
   [--replace]`. The importer validates metadata/paths, analyzes actual source
@@ -89,34 +151,44 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site size is about 73.6 MB decimal, well below the documented
-  800 MB early-warning threshold, 1 GB GitHub Pages published-site limit, 50 MiB
-  Git per-file warning, 100 MiB hard file limit and 100 GB/month soft bandwidth
-  limit (bandwidth is not measurable from the tree).
+  published site tree is 60 files, 171,430,465 bytes (171.4 MB decimal; 21.4% of
+  the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
+  published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
+  file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
+  from the tree).
 - Listening uses native browser decoding and static relative URLs with lazy
   `<audio preload="none">`; repeated playback may reuse browser HTTP cache but
   retention/offline playback is not guaranteed, and no application-managed media
   cache, service worker or backend exists. Transport/tracklist/artwork palette
-  is grounded in the supplied covers (square front shown in natural proportions,
-  dark teal to burnt orange palette and numbered rhythm guide the tracklist
-  without duplicating the printed list). The UI remains Polish, mobile-first,
+  is grounded in the supplied covers (front shown in natural proportions
+  without cropping, dark teal/burnt orange for `19:22` and default UI, scoped
+  sepia/gold for `nwp`, and numbered rhythm guide the tracklist without
+  duplicating the printed list). The UI remains Polish, mobile-first,
   keyboard accessible with visible focus and a live status region.
 
 ## Open questions
 
 - Publication terms and rights for the recordings and artwork are not documented
   in this repository; the MIT licence covers code and tests only and grants no
-  licence to music or artwork. Future releases require confirmed publication
-  authorization before import/publishing.
+  licence to music or artwork. Inclusion of the second release `nwp` and its
+  front/back artwork in this public PR was explicitly requested by the owner;
+  future releases still require confirmed publication authorization before
+  import/publishing. Audible quality of `nwp` is not listening-tested: the
+  conversion of 32-bit float supplied masters to integer PCM source copies and
+  the importer's uniform gain remain technical measurements, not a perceptual
+  listening claim.
 - Physical-device listening and browser coverage (iOS/iPadOS 18+, Android 10+,
   macOS, Windows 10/11, mainstream Linux, Chrome, Safari, Edge, Firefox) and real
   network interruption still need manual confirmation before treating a release
   as verified on hardware. AAC-LC playback may depend on available system codecs
   in some Linux browser configurations; no legacy codec fallback is provided.
   Automated tests run in Electron/Chromium only. Chrome, Firefox, Safari, Edge,
-  mobile and physical devices remain unverified in this environment.
-  Multi-album selection was exercised with small synthetic fixture albums in
-  tests, not by adding a fake production release.
+  mobile and physical devices remain unverified in this environment. Catalog,
+  URL navigation, reset and failure behavior are exercised with deterministic
+  synthetic fixture albums and a short real-catalog Cypress smoke test; visual
+  evidence comes from local phone/desktop renders, while audible playback,
+  touch hardware, 200% browser zoom and screen-reader behavior remain manual
+  release checks.
 - Source masters for `19:22` are not in the repository, so their original
   SHA-256 checksums cannot be recorded in `reports/19-22.json`; delivered M4A
   output checksums are recorded and the audio bytes match PR #7.

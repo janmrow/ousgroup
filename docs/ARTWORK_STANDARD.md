@@ -28,14 +28,20 @@ outside the published site and are never modified or discarded.
 
 ## Runtime behavior
 
-Only the active album's cover artwork is requested; browsing the release picker,
-loading manifests or switching albums never preloads audio, and closed picker
-options do not load all album covers. The main cover uses responsive `srcset`
-from the manifest variants. If an image fails to load, the player keeps a
-surface-coloured placeholder with the manifest `alt` text and never displays a
-previous album's cover; transport artwork is hidden rather than showing a broken
-image icon. `alt` text is required for the cover and preserved from supplied
-material — never invent artwork facts in metadata.
+The catalog view requests only front-cover artwork for the releases it lists
+(never audio or back artwork); direct album entry requests only that album's
+cover. Loading manifests, browsing the catalog or navigating between releases
+never preloads audio. Front covers use manifest `width`/`height` attributes,
+responsive `srcset` from the manifest variants and layout-appropriate `sizes`;
+the main album cover and catalog covers are shown in their natural aspect ratio
+without cropping. If an image fails to load, the catalog keeps the caption link
+readable and usable with the manifest `alt` text in a surface-coloured
+placeholder, the album view keeps a surface-coloured placeholder with the
+manifest `alt` text and never displays a previous album's cover, and transport
+artwork is hidden rather than showing a broken image icon. Back artwork
+(`artwork/back.webp`) is a published release asset when supplied but is not
+displayed or downloaded by the runtime. `alt` text is required for the cover and
+preserved from supplied material — never invent artwork facts in metadata.
 
 The existing Tech – 19:22 sRGB WebP cover derivatives (128/320/640/960 px) were
 migrated without re-encoding; the 960 px derivative is `cover.webp`.

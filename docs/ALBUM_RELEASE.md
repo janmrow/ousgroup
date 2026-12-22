@@ -130,9 +130,11 @@ ambiguous mappings are rejected):
    change for a routine album.
 9. **Run the existing checks:** `npm test` (FFmpeg-free unit + Cypress E2E) and
    `node .opencode/check.mjs` when touching harness-related files; `npm test`
-   remains required for release PRs. For the first multi-album release, verify the
-   multi-album selector appears and behaves via the existing tests; do not add
-   temporary albums to production `site/`.
+   remains required for release PRs. The data-driven catalog reads
+   `site/catalog.json` and each validated `album.json`, so a routine import
+   appears automatically on `/ousgroup/` with no application, test or schema
+   change; the single-release shortcut becomes the catalog when a second entry
+   exists. Do not add temporary albums to production `site/`.
 10. **Obtain risk-appropriate review** through the existing harness. Routine
     content imports use the release report/verification evidence and independent
     review proportionately; replacement, standard changes, app/importer edits or
