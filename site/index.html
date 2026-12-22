@@ -15,18 +15,31 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <a class="skip-link" href="#play-toggle">Przejdź do odtwarzacza</a>
+    <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>
 
     <div class="page">
+      <div class="app-notice" data-notice>
+        <p class="notice-text" data-status-text>Ładowanie albumów…</p>
+        <button type="button" class="notice-button" data-retry hidden aria-label="Spróbuj ponownie">
+          Spróbuj ponownie
+        </button>
+        <button type="button" class="notice-button notice-button-primary" data-restart hidden>
+          Odtwórz album ponownie
+        </button>
+      </div>
+      <p class="sr-only" data-live role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <main class="catalog" data-catalog-view hidden aria-labelledby="catalog-heading">
+        <h1 id="catalog-heading" class="catalog-title">Albumy</h1>
+        <ul class="catalog-list" data-catalog-list></ul>
+      </main>
+
       <main class="layout" data-album-view hidden>
         <div class="album-intro">
-          <div class="album-picker" data-album-picker hidden>
-            <label class="album-picker-label" for="album-select">Wybierz album</label>
-            <select id="album-select" class="album-select" data-album-select></select>
-          </div>
+          <a class="back-link" data-back-link href="./" hidden>Wszystkie albumy</a>
 
           <header class="album-header">
-            <h1 class="album-title">
+            <h1 class="album-title" tabindex="-1">
               <span class="artist-name" data-artist></span>
               <span class="title-sep" aria-hidden="true">–</span>
               <span class="album-name" data-album-title></span>
@@ -59,17 +72,7 @@
       </main>
     </div>
 
-    <aside class="transport" data-player data-status="loading" aria-label="Odtwarzacz albumu">
-      <div class="transport-notice" data-notice>
-        <p class="notice-text" data-status-text>Ładowanie albumów…</p>
-        <button type="button" class="notice-button" data-retry hidden aria-label="Spróbuj ponownie">
-          Spróbuj ponownie
-        </button>
-        <button type="button" class="notice-button notice-button-primary" data-restart hidden>
-          Odtwórz album ponownie
-        </button>
-      </div>
-
+    <aside class="transport" data-player data-status="loading" aria-label="Odtwarzacz albumu" hidden>
       <div class="transport-inner">
         <div class="transport-progress">
           <span class="time" data-elapsed>0:00</span>
@@ -171,8 +174,6 @@
           </div>
         </div>
       </div>
-
-      <p class="sr-only" data-live role="status" aria-live="polite" aria-atomic="true"></p>
     </aside>
 
     <audio id="audio" preload="none"></audio>

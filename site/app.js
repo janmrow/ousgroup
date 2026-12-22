@@ -2,8 +2,12 @@ import { createPlayer } from './player.js';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
-const albumPicker = document.querySelector('[data-album-picker]');
-const albumSelect = document.querySelector('[data-album-select]');
+const catalogView = document.querySelector('[data-catalog-view]');
+const catalogList = document.querySelector('[data-catalog-list]');
+const backLink = document.querySelector('[data-back-link]');
+const albumHeading = document.querySelector('.album-title');
+const skipLink = document.querySelector('.skip-link');
+const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 const artistEl = document.querySelector('[data-artist]');
 const albumTitleEl = document.querySelector('[data-album-title]');
 const albumMetaEl = document.querySelector('[data-album-meta]');
@@ -70,9 +74,12 @@ const tracksLabel = (count) => {
   return `${count} utworów`;
 };
 
-const albumOptionLabel = (album) => {
-  const year = album.releaseDate ? album.releaseDate.slice(0, 4) : null;
-  return `${album.artist} – ${album.title}${year ? ` · ${year}` : ''}`;
+const CATALOG_DESCRIPTION = 'OusGroup — odtwarzacz albumów w przeglądarce.';
+const DEFAULT_THEME_COLOR = '#072125';
+// Album-specific palettes are CSS blocks keyed by the stable album id; every
+// other release (including future imports) falls back to the default :root.
+const albumThemeColors = {
+  nwp: '#1e1a12',
 };
 
 const statusLabels = {
@@ -275,6 +282,7 @@ async function loadAlbums() {
 let albums = [];
 let currentAlbum = null;
 let player = null;
+let view = 'loading';
 let trackRows = [];
 let preview = null;
 let pointerGesture = null;
@@ -287,6 +295,8 @@ let pendingAlbumAnnouncement = null;
 let loadToken = 0;
 let lastTransportHeight = 0;
 let transportHeightFrame = 0;
+let catalogScrollY = null;
+let lastAlbumId = null;
 
 const observeTransportHeight = () => {
   const height = Math.ceil(transport.getBoundingClientRect().height);
@@ -329,18 +339,58 @@ function setTransportDisabled(disabled) {
   }
 }
 
+function setView(nextView) {
+  view = nextView;
+  document.documentElement.dataset.view = nextView;
+}
+
+function setNotice(message, { kind = 'info', retry = false, restart = false } = {}) {
+  notice.hidden = !message;
+  notice.dataset.kind = kind;
+  statusText.textContent = message ?? '';
+  retryButton.hidden = !retry;
+  restartButton.hidden = !restart;
+}
+
+function resetTheme() {
+  document.documentElement.removeAttribute('data-album-theme');
+  themeColorMeta.setAttribute('content', DEFAULT_THEME_COLOR);
+}
+
+function applyAlbumTheme(album) {
+  const color = albumThemeColors[album.id];
+  if (color) document.documentElement.dataset.albumTheme = album.id;
+  else document.documentElement.removeAttribute('data-album-theme');
+  themeColorMeta.setAttribute('content', color ?? DEFAULT_THEME_COLOR);
+}
+
+function clearMediaSession() {
+  const hasSession = 'mediaSession' in navigator;
+  if (hasSession) {
+    try {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = 'none';
+    } catch {
+      // Media Session is optional.
+    }
+  }
+  lastMediaKey = '';
+  lastMediaState = '';
+}
+
 function showLoading() {
+  setView('loading');
   albumView.hidden = true;
-  albumPicker.hidden = true;
-  albumSelect.replaceChildren();
+  catalogView.hidden = true;
+  transport.hidden = true;
+  skipLink.hidden = true;
   transport.dataset.status = 'loading';
-  notice.hidden = false;
-  statusText.textContent = 'Ładowanie albumów…';
-  retryButton.hidden = true;
-  restartButton.hidden = true;
+  setNotice('Ładowanie albumów…');
   setTransportDisabled(true);
+  resetTheme();
   liveRegion.textContent = 'Ładowanie albumów.';
   document.title = 'OusGroup';
+  descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
   scheduleTransportHeight();
 }
 
@@ -353,19 +403,19 @@ function loadErrorMessage(error) {
 
 function showLoadError(error) {
   console.warn('OusGroup load failed:', error);
+  setView('error');
   albumView.hidden = true;
-  albumPicker.hidden = true;
-  albumSelect.replaceChildren();
+  catalogView.hidden = true;
+  transport.hidden = true;
+  skipLink.hidden = true;
   transport.dataset.status = 'error';
   const message = loadErrorMessage(error);
-  notice.hidden = false;
-  statusText.textContent = message;
-  retryButton.hidden = false;
-  restartButton.hidden = true;
+  setNotice(message, { kind: 'error', retry: true });
   setTransportDisabled(true);
-  transport.dataset.status = 'error';
+  resetTheme();
   liveRegion.textContent = `${message} Spróbuj ponownie.`;
   document.title = 'OusGroup';
+  descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
   scheduleTransportHeight();
 }
 
@@ -512,7 +562,7 @@ function updateAlbumDom() {
 
   rebuildTrackRows();
   rebuildCredits();
-  if (albumSelect.options.length > 0) albumSelect.value = album.id;
+  applyAlbumTheme(album);
 }
 
 function updateMediaSession(state, track) {
@@ -520,12 +570,19 @@ function updateMediaSession(state, track) {
   const mediaSession = navigator.mediaSession;
   if (!mediaSessionReady) {
     mediaSessionReady = true;
+    const active = () => view === 'album' && currentAlbum && player;
     const handlers = {
-      play: () => player?.play(),
-      pause: () => player?.pause(),
-      previoustrack: () => player?.previous(),
+      play: () => {
+        if (active()) player.play();
+      },
+      pause: () => {
+        if (active()) player.pause();
+      },
+      previoustrack: () => {
+        if (active()) player.previous();
+      },
       nexttrack: () => {
-        if (player?.getState().canNext) player.next();
+        if (active() && player.getState().canNext) player.next();
       },
     };
     for (const [action, handler] of Object.entries(handlers)) {
@@ -605,7 +662,7 @@ function announce(state, label) {
 }
 
 function render(state) {
-  if (!currentAlbum || !player) return;
+  if (view !== 'album' || !currentAlbum || !player) return;
   const trackCount = currentAlbum.tracks.length;
   const track = currentAlbum.tracks[state.selectedIndex];
   const label = trackLabel(track);
@@ -681,21 +738,25 @@ function render(state) {
 
   if (state.status === 'error') {
     notice.hidden = false;
+    notice.dataset.kind = 'error';
     statusText.textContent = state.error ?? 'Nie udało się odtworzyć utworu.';
     retryButton.hidden = false;
     restartButton.hidden = true;
   } else if (state.status === 'blocked') {
     notice.hidden = false;
+    notice.dataset.kind = 'error';
     statusText.textContent = state.error ?? 'Odtwarzanie zostało zablokowane.';
     retryButton.hidden = true;
     restartButton.hidden = true;
   } else if (state.status === 'ended') {
     notice.hidden = false;
+    notice.dataset.kind = 'info';
     statusText.textContent = 'Koniec albumu.';
     retryButton.hidden = true;
     restartButton.hidden = false;
   } else {
     notice.hidden = true;
+    notice.dataset.kind = 'info';
     statusText.textContent = '';
     retryButton.hidden = true;
     restartButton.hidden = true;
@@ -709,54 +770,251 @@ function render(state) {
   scheduleTransportHeight();
 }
 
-function switchAlbum(album) {
-  if (!album || album === currentAlbum || !player) return;
+const UNKNOWN_ALBUM_MESSAGE = 'Nie znaleziono wybranego albumu. Wybierz album z listy.';
+const catalogCoverLoaders = new Map();
+
+function buildCatalog(entries) {
+  catalogCoverLoaders.clear();
+  catalogList.replaceChildren(
+    ...entries.map((album) => {
+      const item = document.createElement('li');
+      item.className = 'catalog-item';
+
+      const link = document.createElement('a');
+      link.className = 'catalog-link';
+      link.dataset.catalogLink = '';
+      link.dataset.albumId = album.id;
+      link.href = `?album=${encodeURIComponent(album.id)}`;
+
+      const cover = album.artwork.cover;
+      const coverBox = document.createElement('span');
+      coverBox.className = 'catalog-cover';
+      coverBox.style.setProperty('--cover-ratio', `${cover.width} / ${cover.height}`);
+
+      const img = document.createElement('img');
+      img.dataset.catalogCover = '';
+      img.alt = '';
+      img.width = cover.width;
+      img.height = cover.height;
+      img.hidden = true;
+
+      const fallback = document.createElement('span');
+      fallback.className = 'catalog-cover-fallback';
+      fallback.dataset.catalogCoverFallback = '';
+      fallback.hidden = false;
+
+      catalogCoverLoaders.set(album.id, () => {
+        if (img.dataset.coverActivated === 'true') return;
+        img.dataset.coverActivated = 'true';
+        img.addEventListener('load', () => {
+          img.hidden = false;
+          fallback.hidden = true;
+          fallback.textContent = '';
+        });
+        img.addEventListener('error', () => {
+          img.hidden = true;
+          fallback.hidden = false;
+          fallback.textContent = cover.alt;
+        });
+        const candidates = [...(cover.variants ?? []), { ...cover, width: cover.width, height: cover.height }]
+          .sort((a, b) => a.width - b.width);
+        if (candidates.length > 1) {
+          img.srcset = candidates.map((entry) => `${entry.url} ${entry.width}w`).join(', ');
+          img.sizes = '(min-width: 860px) min(46vw, 432px), calc(100vw - 2rem)';
+        }
+        img.src = cover.url;
+      });
+
+      coverBox.append(img, fallback);
+
+      const caption = document.createElement('span');
+      caption.className = 'catalog-caption';
+      const captionLine = document.createElement('span');
+      captionLine.className = 'catalog-caption-line';
+      const artist = document.createElement('span');
+      artist.textContent = album.artist;
+      const separator = document.createElement('span');
+      separator.className = 'title-sep';
+      separator.setAttribute('aria-hidden', 'true');
+      separator.textContent = ' – ';
+      const title = document.createElement('span');
+      title.className = 'catalog-album-name';
+      title.textContent = album.title;
+      captionLine.append(artist, separator, title);
+      const year = document.createElement('span');
+      year.className = 'catalog-year';
+      year.textContent = album.releaseDate ? album.releaseDate.slice(0, 4) : '—';
+      caption.append(captionLine, year);
+
+      link.append(coverBox, caption);
+      item.append(link);
+      return item;
+    }),
+  );
+}
+
+function activateCatalogImages() {
+  for (const load of catalogCoverLoaders.values()) load();
+}
+
+function parseRoute(entries = albums) {
+  const raw = new URLSearchParams(window.location.search).get('album');
+  if (raw === null || raw === '') {
+    return entries.length === 1 ? { kind: 'album', album: entries[0] } : { kind: 'catalog' };
+  }
+  const album = entries.find((entry) => entry.id === raw);
+  if (album) return { kind: 'album', album };
+  return { kind: 'unknown' };
+}
+
+function focusCatalogLink(albumId) {
+  const links = [...catalogList.querySelectorAll('[data-catalog-link]')];
+  const target = (albumId && links.find((link) => link.dataset.albumId === albumId)) ?? links[0];
+  if (!target) return;
+  target.focus({ preventScroll: true });
+  if (Number.isFinite(catalogScrollY)) window.scrollTo(0, catalogScrollY);
+  else target.scrollIntoView({ block: 'nearest' });
+}
+
+function resetAlbumToHidden() {
+  const previousTracks = currentAlbum?.tracks ?? null;
   preview = null;
   pointerGesture = null;
   albumGeneration += 1;
-  currentAlbum = album;
-  pendingAlbumAnnouncement = album;
-  updateAlbumDom();
-  player.selectAlbum(album.tracks);
+  coverRequestToken += 1;
+  transportArtRequestToken += 1;
+  currentAlbum = null;
+  if (player && previousTracks) player.selectAlbum(previousTracks);
+  clearMediaSession();
+  lastLiveKey = '';
+  pendingAlbumAnnouncement = null;
+  liveRegion.textContent = '';
+  coverImg.hidden = true;
+  coverImg.removeAttribute('src');
+  coverImg.removeAttribute('srcset');
+  coverImg.removeAttribute('sizes');
+  coverImg.alt = '';
+  coverFallback.hidden = false;
+  coverFallback.textContent = '';
+  transportArt.hidden = true;
+  transportArt.removeAttribute('src');
+  tracklist.replaceChildren();
+  creditsDetails.hidden = true;
+  creditsList.replaceChildren();
+  artistEl.textContent = '';
+  albumTitleEl.textContent = '';
+  albumMetaEl.textContent = '';
+  setTransportDisabled(true);
+  resetTheme();
+  document.title = 'OusGroup';
+  descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
+}
+
+function showCatalog({ message = null, focusAlbumId = null, restoreFocus = false } = {}) {
+  setView('catalog');
+  albumView.hidden = true;
+  catalogView.hidden = false;
+  transport.hidden = true;
+  skipLink.hidden = true;
+  backLink.hidden = true;
+  resetAlbumToHidden();
+  if (catalogList.children.length === 0 && albums.length > 0) buildCatalog(albums);
+  setNotice(message ?? '');
+  if (message) liveRegion.textContent = message;
+  document.title = 'OusGroup';
+  descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
+  activateCatalogImages();
+  if (restoreFocus) focusCatalogLink(focusAlbumId);
+  scheduleTransportHeight();
 }
 
 function showExperienceReady() {
   albumView.hidden = false;
+  transport.hidden = false;
+  skipLink.hidden = false;
+  backLink.hidden = albums.length <= 1;
+  setNotice('');
   transport.dataset.status = 'idle';
-  notice.hidden = true;
-  statusText.textContent = '';
-  retryButton.hidden = true;
-  restartButton.hidden = true;
+}
+
+function switchAlbum(album) {
+  if (!album || !player || (view === 'album' && album === currentAlbum)) return;
+  preview = null;
+  pointerGesture = null;
+  albumGeneration += 1;
+  currentAlbum = album;
+  lastAlbumId = album.id;
+  pendingAlbumAnnouncement = album;
+  lastLiveKey = '';
+  updateAlbumDom();
+  player.selectAlbum(album.tracks);
+}
+
+function enterAlbum(album, { focusHeading = false, initial = false } = {}) {
+  if (!album || !player) return;
+  setView('album');
+  catalogView.hidden = true;
+  showExperienceReady();
+  switchAlbum(album);
+  if (!initial) window.scrollTo(0, 0);
+  if (focusHeading) albumHeading.focus({ preventScroll: true });
+  scheduleTransportHeight();
 }
 
 function startExperience(entries) {
   albums = entries;
-  if (albums.length > 1) {
-    albumSelect.replaceChildren(
-      ...albums.map((album) => {
-        const option = document.createElement('option');
-        option.value = album.id;
-        option.textContent = albumOptionLabel(album);
-        return option;
-      }),
-    );
-    albumPicker.hidden = false;
-  } else {
-    albumSelect.replaceChildren();
-    albumPicker.hidden = true;
+  if (!player) {
+    player = createPlayer({
+      audio,
+      tracks: albums[0].tracks,
+      onChange: render,
+    });
   }
-  currentAlbum = albums[0];
-  albumView.dataset.multi = albums.length > 1 ? 'true' : 'false';
-  albumGeneration += 1;
-  albumSelect.value = currentAlbum.id;
-  player = createPlayer({
-    audio,
-    tracks: currentAlbum.tracks,
-    onChange: render,
-  });
-  updateAlbumDom();
-  showExperienceReady();
-  render(player.getState());
+  const route = parseRoute(albums);
+  if (route.kind === 'album') {
+    enterAlbum(route.album, { initial: true });
+    return route;
+  }
+  if (route.kind === 'unknown') {
+    showCatalog({ message: UNKNOWN_ALBUM_MESSAGE });
+    return route;
+  }
+  showCatalog();
+  return route;
+}
+
+function openAlbumFromCatalog(album, { push = true, focusHeading = true } = {}) {
+  if (!album) return;
+  if (view === 'catalog') catalogScrollY = window.scrollY;
+  if (push) window.history.pushState({ album: album.id }, '', `?album=${encodeURIComponent(album.id)}`);
+  enterAlbum(album, { focusHeading });
+}
+
+function returnToCatalog({ push = true, focusAlbumId = null } = {}) {
+  const originId = focusAlbumId ?? currentAlbum?.id ?? lastAlbumId;
+  if (push) window.history.pushState({ album: null }, '', './');
+  showCatalog({ focusAlbumId: originId, restoreFocus: true });
+}
+
+function handleRoute({ pop = false } = {}) {
+  if (!albums.length) return;
+  const route = parseRoute(albums);
+  if (route.kind === 'album') {
+    if (view === 'album' && currentAlbum?.id === route.album.id) return;
+    enterAlbum(route.album, { focusHeading: true });
+    return;
+  }
+  const originId = currentAlbum?.id ?? lastAlbumId;
+  if (route.kind === 'catalog') {
+    if (view === 'catalog') {
+      setNotice('');
+      liveRegion.textContent = '';
+      return;
+    }
+    showCatalog({ focusAlbumId: originId, restoreFocus: pop });
+    return;
+  }
+  showCatalog({ message: UNKNOWN_ALBUM_MESSAGE });
 }
 
 async function loadCatalog() {
@@ -766,8 +1024,11 @@ async function loadCatalog() {
   try {
     const entries = await loadAlbums();
     if (token !== loadToken) return;
-    startExperience(entries);
-    if (hadNoticeFocus) playButton.focus({ preventScroll: true });
+    const route = startExperience(entries);
+    if (hadNoticeFocus) {
+      if (route.kind === 'album') playButton.focus({ preventScroll: true });
+      else if (route.kind === 'catalog') focusCatalogLink(null);
+    }
   } catch (error) {
     if (token !== loadToken) return;
     showLoadError(error);
@@ -776,7 +1037,7 @@ async function loadCatalog() {
 }
 
 function commitPreview() {
-  if (!preview || !player) return;
+  if (!preview || !player || view !== 'album' || !currentAlbum) return;
   const { value, source } = preview;
   const state = player.getState();
   preview = null;
@@ -797,7 +1058,7 @@ const seekSource = (state) => `${albumGeneration}:${state.selectedIndex}`;
 const sameSeekSource = (source, state) => source === seekSource(state);
 
 function onSeekInput() {
-  if (!player || seekInput.disabled) return;
+  if (!player || seekInput.disabled || view !== 'album' || !currentAlbum) return;
   const state = player.getState();
   if (!state.canSeek) return;
   const value = Number(seekInput.value);
@@ -950,30 +1211,81 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (event.isComposing || event.defaultPrevented) return;
   if (isInteractiveTarget(event.target)) return;
-  if (!player) return;
+  if (view !== 'album' || !currentAlbum || !player) return;
   event.preventDefault();
   if (event.repeat) return;
   player.toggle();
 });
 
-albumSelect.addEventListener('change', () => {
-  const next = albums.find((album) => album.id === albumSelect.value);
-  if (next) switchAlbum(next);
+function isPlainActivation(event) {
+  return !(
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  );
+}
+
+catalogList.addEventListener('click', (event) => {
+  if (!isPlainActivation(event) || event.button !== 0) return;
+  const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
+  if (!link || !catalogList.contains(link)) return;
+  const album = albums.find((entry) => entry.id === link.dataset.albumId);
+  if (!album) return;
+  event.preventDefault();
+  openAlbumFromCatalog(album);
+});
+
+catalogList.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
+  const link = event.target instanceof Element ? event.target.closest('[data-catalog-link]') : null;
+  if (!link || !catalogList.contains(link)) return;
+  const album = albums.find((entry) => entry.id === link.dataset.albumId);
+  if (!album) return;
+  event.preventDefault();
+  openAlbumFromCatalog(album);
+});
+
+backLink.addEventListener('click', (event) => {
+  if (!isPlainActivation(event) || event.button !== 0) return;
+  event.preventDefault();
+  returnToCatalog();
+});
+
+backLink.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' || event.repeat || !isPlainActivation(event)) return;
+  event.preventDefault();
+  returnToCatalog();
+});
+
+window.addEventListener('popstate', () => {
+  if (!albums.length) return;
+  handleRoute({ pop: true });
 });
 
 playButton.addEventListener('click', () => player?.toggle());
 prevButton.addEventListener('click', () => player?.previous());
 nextButton.addEventListener('click', () => player?.next());
 retryButton.addEventListener('click', () => {
-  if (player) player.retry();
+  if (view === 'album' && currentAlbum && player) player.retry();
   else void loadCatalog();
 });
-restartButton.addEventListener('click', () => player?.playTrack(0));
+restartButton.addEventListener('click', () => {
+  if (view === 'album' && currentAlbum) player?.playTrack(0);
+});
+
+skipLink.addEventListener('click', (event) => {
+  if (!isPlainActivation(event) || event.button !== 0) return;
+  if (view === 'album' && currentAlbum && player) playButton.focus({ preventScroll: false });
+});
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') player?.sync();
+  if (document.visibilityState === 'visible' && view === 'album' && currentAlbum) player?.sync();
 });
-window.addEventListener('pageshow', () => player?.sync());
+window.addEventListener('pageshow', () => {
+  if (view === 'album' && currentAlbum) player?.sync();
+});
 
 let volumeWritable = false;
 try {
