@@ -1,25 +1,38 @@
-# OusGroup — multi-album player
+# OusGroup — album catalog and player
 
-Static, data-driven music player for **OusGroup**:
-<https://janmrow.github.io/ousgroup/>. The current catalog contains one release,
-**19:22** by **Tech** (2026, ten tracks; `19:22` is the album title, not a running
-time).
+Static, data-driven catalog and music player for **OusGroup**:
+<https://janmrow.github.io/ousgroup/>. The current catalog contains two
+releases in presentation order:
+
+- **Tech — 19:22** (album id `19-22`, 2026, ten tracks; `19:22` is the album
+  title, not a running time). Direct link:
+  <https://janmrow.github.io/ousgroup/?album=19-22>.
+- **Tech — (N)asz (W)spólny (P)rojekt** (album id `nwp`, 2016, 33 tracks
+  including the bonus track `Mantua`). Its display tracklist follows the
+  supplied back cover, and it includes both front cover and back artwork as
+  published release assets. Direct link:
+  <https://janmrow.github.io/ousgroup/?album=nwp>.
 
 Plain HTML, CSS and JavaScript modules under `/ousgroup/`: one native `<audio>`
 element, relative asset URLs compatible with the `/ousgroup/` deployment path, no
 runtime dependencies and no backend. `site/catalog.json` lists album IDs in
 presentation order; each album is self-contained under
 `site/albums/<album-id>/` with `album.json`, `artwork/*.webp` and `audio/NN.m4a`.
-Album-specific facts are never hardcoded in application code.
+Album-specific facts are never hardcoded in application code; adding a catalog
+entry makes a future release appear automatically.
 
 ```text
 site/
-  catalog.json                 # presentation order (currently ["19-22"])
+  catalog.json                 # presentation order (currently ["19-22", "nwp"])
   index.html, styles.css, app.js, player.js, favicon.svg
   albums/19-22/
     album.json
     artwork/cover.webp + cover-128/320/640.webp
     audio/01.m4a … 10.m4a
+  albums/nwp/
+    album.json
+    artwork/cover.webp + cover-128/320/640.webp + back.webp
+    audio/01.m4a … 33.m4a
 tools/
   audio-policy.mjs, artwork-policy.mjs  # shared standards/checks (no FFmpeg)
   catalog.mjs                  # metadata contract, path safety, size limits
@@ -34,6 +47,7 @@ docs/
   templates/album.json         # source manifest template
 reports/
   19-22.json                   # authoritative technical release report
+  nwp.json                     # authoritative technical release report
 ```
 
 ## Audio format and migration evidence
@@ -89,6 +103,72 @@ with `AAC-LC`, `44100 Hz`, stereo, measured bitrate 259–267 kb/s, duration wit
 0.001 s, expected tags, fast-start layout (`moov` before `mdat`), complete decode
 and decoded True Peak −3.504 to −1.210 dBTP.
 
+### Tech — (N)asz (W)spólny (P)rojekt (album nwp)
+
+`nwp` was imported through the same importer with its own bounded gain search on
+the 0.1 dB grid. The retained original archive contained 33 stereo 44.1 kHz
+masters: 32 32-bit float WAV files and one 24-bit PCM WAV (`BonusTrack … Mantua`,
+track 33). An initial import converted the 32 float files to 32-bit PCM at unity
+with FFmpeg and the importer then selected −4.6 dB; that conversion clamped
+out-of-range float samples at integer full scale. The retained originals were
+audited without integer quantization: all 33 matched the verified track mapping
+and inventory hashes, all were stereo 44.1 kHz with identical frame counts, no
+non-finite samples were present, and **2,804 samples** (1,338 positive, 1,466
+negative) in **22 of the 32 float masters** were outside ±1.0, up to a maximum
+absolute sample of **1.04338002** on track 27. Position-by-position comparison
+confirmed every one of those samples had been clamped at integer full scale in
+the old prepared copies; the separate original True Peak measurement reached
+**+1.720 dBTP** on track 02 (30 originals exceeded −1 dBTP). The detailed audit
+and hashes are retained privately with the originals, not committed or published.
+
+The 0.1 dB grid's **smallest sufficient common attenuation** to keep the largest
+sample strictly inside signed integer range is **−0.4 dB**
+(`1.04338002 × 10^(−0.4/20) = 0.99642019 < 1`, whereas −0.3 dB gives `1.00795819
+> 1`). This attenuation was applied in double precision **before** integer
+quantization, identically to all 33 tracks including the 24-bit bonus, producing
+fresh prepared PCM WAV copies (32-bit for tracks 01–32, 24-bit for track 33)
+with no per-track normalization, limiting, EQ, resampling, compression or
+filters, preserving stereo, sample rate and frame counts. All 258,070,690
+prepared samples were verified against `original × 10^(−0.4/20)` within a
+justified **≤ 0.5 LSB** round-to-nearest tolerance (max 0.5 LSB, mean 0.2499
+LSB), with zero saturation, channel changes or frame changes (prepared sample
+range −0.98998823 to +0.99642019). A small reproducible check confirms that
+distinct over-range samples `1.05` and `1.20` (and negative `−1.05` / `−1.20`)
+all collapse to the integer rails at unity conversion, but remain distinct and
+in range after sufficient attenuation (1.6 dB in that check, output signed hex
+`6fc9ff3c`, `7fc24845`, `903600c4`, `803db7bb`). Existing originals and old
+prepared copies remain privately retained and unmodified.
+
+The importer then re-ran from the fresh prepared inputs with its own bounded
+search and selected a single uniform **−3.9 dB** reduction after 16 attempts
+(never reused from `19-22`). Preparation gain **−0.4 dB** plus importer gain
+**−3.9 dB** gives a **combined −4.3 dB reduction versus the original masters**,
+within the 12.0 dB combined limit. In [`reports/nwp.json`](reports/nwp.json),
+`encoding.uniformGainDb` is the importer-only −3.9 dB, `source.sha256` and
+`source.truePeakDb` describe the post-attenuation **prepared PCM inputs** (not
+the original float masters), and `output.sha256` describes the published M4A
+files; original-master hashes are retained privately and are not the report's
+source hashes. The replacement produced 33 AAC-LC 44.1 kHz stereo M4A files
+(256 kb/s target, fast start, complete decode, decoded True Peak **−25.352 to
+−1.777 dBTP**) totaling **97,229,849 bytes**; measured average bitrate is
+226.6–271.1 kb/s (tracks 10 at 233.3, 20 at 226.6 and 32 at 229.6 kb/s record
+the non-fatal below-240 kb/s diagnostic warning). Prepared-input peaks still
+trigger source warning entries on 30 tracks (maximum +1.319 dBTP) because the
+originals carry peaks above the ceiling; uniform gain lowers decoded peaks and
+does not repair any clipping already present in the recordings. Full per-track
+measurements, prepared-input/output hashes, artwork dimensions and warnings are
+in [`reports/nwp.json`](reports/nwp.json).
+
+The corrective replacement changed only `site/albums/nwp/audio/*.m4a` and
+`reports/nwp.json`; `site/catalog.json`, `site/albums/nwp/album.json` (including
+the owner-confirmed `2016` year and all titles, credits, order, artwork entries
+and bonus flag), `site/albums/nwp/artwork/*.webp` and all `19-22` assets remain
+unchanged. Both supplied JPEG artworks carried embedded ICC profiles (3144
+bytes) and are sRGB; the existing WebP derivatives were preserved with RGB
+pixel values and profiles stripped without color-managed conversion, and the
+import report records the manual sRGB confirmation warning. Audible playback and
+perceptual quality were not listening-tested.
+
 ### Future albums
 
 `docs/AUDIO_STANDARD.md` defines the permanent standard: AAC-LC with a 256 kb/s
@@ -115,36 +195,95 @@ variants (128/320/640) and optional back artwork capped around 1920 px. Original
 stay outside the published site and are never modified. `19-22` retains its
 existing sRGB WebP front derivatives named `cover.webp` (960 px) and
 `cover-128/320/640.webp`; its `back.png` is not published or embedded (its palette
-and rhythm guide the layout). Only the active album cover is loaded; a failed
-cover image shows a surface-coloured placeholder with the manifest `alt` text and
-never a stale previous cover.
+and rhythm guide the layout). `nwp` publishes `cover.webp` (1200×1148) with
+`cover-128.webp` (128×122), `cover-320.webp` (320×306), `cover-640.webp`
+(640×612) and `back.webp` (1801×1417); both supplied JPEGs were sRGB and carried
+an embedded 3144-byte ICC profile, which was stripped without color-managed
+conversion (recorded as a manual-confirmation warning in `reports/nwp.json`).
+Back artwork is a release asset for `nwp` and is not displayed or downloaded by
+the runtime (no gallery or cover-flip feature).
+
+The catalog downloads only the front covers via manifest `srcset`/`sizes`
+(one tile per release, no back art and no audio). Direct album entry requests
+only that album's front artwork. A failed catalog cover keeps the caption link
+readable and usable with the manifest `alt` text in the placeholder; a failed
+album cover shows a surface-coloured placeholder with the manifest `alt` text and
+never a stale previous cover; transport artwork is hidden on failure.
 
 ## Listener experience
 
-With a single catalog album, the page keeps the simple existing experience and
-does not render a release picker. With multiple albums, a restrained native
-`<select>` labelled **Wybierz album** appears above the album heading with
-options in catalog order (`artist – title · year`), and the same tracklist,
-credits and fixed transport are reused.
+With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog view
+(`Albumy`) in catalog order. Each release is one native link (`?album=<id>`)
+covering an uncropped responsive front cover and a caption with `artist – title`
+and the year (or a neutral `—` when `releaseDate` is absent). Two releases sit
+side by side on desktop and stack on narrow screens with visible focus, native
+touch targets, subtle hover on hover-capable pointers and reduced-motion
+support. The catalog has no transport, skip link, picker or reserved bottom
+space. With exactly one catalog entry, the existing single-release shortcut
+remains: `/ousgroup/` opens that album directly with no catalog view and no back
+link.
 
-- All album manifests (`catalog.json` + `albums/<id>/album.json`) are fetched at
-  boot so the picker labels come from the manifests without duplicating metadata
-  in the catalog. No audio is requested before a play/track gesture; browsing or
-  switching albums does not download audio tracks.
-- Selecting another album stops the previous audio, clears the old source, starts
-  the selected album idle at track 01 and never autoplays. Volume/muted preference
-  is preserved. Track selection, previous/next, automatic progression and ended
-  replay stay inside the active album. Stale play promises, media events, load
-  attempts and seek previews are guarded by generation/tokens.
-- Title, meta line, cover, tracklist, credits, transport, document title and
-  Media Session metadata update together; no previous album's artwork or Media
-  Session details remain authoritative.
-- Catalog or album-manifest loading failures hide the album view, disable
-  transport controls and show a Polish error notice with an explicit **Spróbuj
-  ponownie** retry; no apparently functional player points at missing data.
-  Track-level errors, blocked autoplay, retry, seek preview/cancel, keyboard
-  Space semantics, stale event protection, 320 px layout and reduced motion are
-  preserved from the existing player.
+- All album manifests (`catalog.json` + `albums/<id>/album.json`) are fetched and
+  validated at boot (small metadata only). No audio and no back artwork is
+  requested before playback intent; the catalog loads only front covers, and
+  opening an album via a direct URL requests only that album's front artwork.
+- Ordinary link activation uses relative URLs and the History API
+  (`?album=<id>`, plus `./` on the **Wszystkie albumy** back link) without a
+  reload, with `popstate` handling for Back/Forward, modified clicks left to the
+  browser, direct entry and reload preserved. Unknown or malformed album IDs
+  return to the catalog with a short Polish explanation that never echoes the
+  ID; media paths are resolved only from validated catalog entries. Focus returns
+  to the originating catalog link and saved scroll position on return; skip
+  links, document title/meta description and live announcements follow the
+  visible view.
+- Opening an album starts it idle at track 01 and never autoplays. The album
+  view reuses the existing title/cover/tracklist/credits layout, the one player
+  implementation, one control set and one native `<audio preload="none">`, with
+  a minimal `Wszystkie albumy` back link. Track selection, previous/next, seek,
+  retry, automatic progression, ended replay and Media Session stay inside the
+  active album; stale play promises, media events, load attempts and seek
+  previews are guarded by generation/tokens.
+- Returning to the catalog stops playback, pauses and clears the audio source,
+  invalidates pending play/seek/artwork work, clears stale Media Session metadata
+  and announcements, closes seek previews and resets the theme. Volume/muted
+  preference is preserved in the document. Global Space, media keys, stale
+  promises/events and `pageshow` cannot restart hidden playback; same-view
+  anchors and focus changes do not interrupt playback. Reopening the same album
+  starts fresh and idle.
+- The `nwp` album view applies a small scoped sepia/gold palette
+  (`html[data-album-theme="nwp"]`) grounded in its front cover to page,
+  transport, focus, active track, seek and `meta[name="theme-color"]`
+  (`#1e1a12`), reset on exit; `19-22`, the catalog and any future album without a
+  scoped theme retain the default dark teal/burnt-orange palette and `#072125`
+  theme color. No schema fields or runtime color extraction are used.
+- A single shared notice, status text, retry button, replay button and live
+  region are kept in the DOM; the notice moves between a page slot and the
+  transport slot. Initial loading, manifest-failure and catalog notices stay in
+  the page slot without the transport so they remain usable on the catalog
+  route. On an album view, playback errors, blocked-autoplay guidance and the
+  ended/replay action live inside the fixed transport, so their explanation and
+  action are visible and operable with the transport at any scroll position
+  without forcing a scroll to the top or taking focus. When a notice grows the
+  transport, the transport clearance expands and any in-view selected row that
+  would be covered moves clear by the smallest necessary amount; clearance is
+  not shrunk below that maximum until album re-entry, so dismissing a notice
+  does not clamp or jump the scroll position. One live announcement and one copy
+  of each action are preserved. Catalog or album-manifest loading failures hide
+  the views and transport and disable controls rather than showing a misleading
+  player; retry recovers the full catalog with focus restored to a useful
+  control. Track-level errors, blocked autoplay, retry, seek preview/cancel,
+  keyboard Space semantics, stale event protection, 320 px layout and reduced
+  motion are preserved from the existing player.
+- The main album cover has a practical **120 px minimum width bounded by the
+  available column width** (`width: max(120px, min(...))` with `max-width:
+  100%`), so height-constrained short landscape viewports cannot collapse it to
+  zero while normal portrait and desktop sizes are unchanged; responsive
+  `sizes` mirrors the formula. On short wide viewports (`min-width: 860px` and
+  `max-height: 32rem`) the intro stops being sticky, scrolls naturally and uses
+  a compact two-rem title so the album metadata line stays clear of the
+  transport at scroll top, while the full artwork and touch controls remain
+  reachable without requiring the whole intro above the fold. Original aspect
+  ratio is preserved without cropping.
 
 ## Compatibility and limitations
 
@@ -214,11 +353,14 @@ routine release is a content operation, not an application rewrite:
    node .opencode/check.mjs
    ```
 
-   Then inspect the report and diff, confirm only the new album/catalog/report
-   changed for a routine release, and create a focused release PR. Audio/artwork
-   standard changes are separate engineering decisions; application/importer
-   changes require their own tests/review and must not be bundled into routine
-   imports.
+   Restart or reload the page: a new catalog entry appears automatically in
+   catalog order with no application change (a second entry switches
+   `/ousgroup/` from the single-release shortcut to the catalog; no metadata is
+   duplicated in `catalog.json`). Then inspect the report and diff, confirm only
+   the new album/catalog/report changed for a routine release, and create a
+   focused release PR. Audio/artwork standard changes are separate engineering
+   decisions; application/importer changes require their own tests/review and
+   must not be bundled into routine imports.
 
 `tools/encode-audio.mjs <source-dir> <output-dir>` remains an optional lower-level
 utility for encoding a source manifest's audio only; `tools/verify-audio.mjs
@@ -245,8 +387,8 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 21 files, approximately 73.6 MB decimal (9.2% of the
-800 MB warning threshold, 7.4% of the 1 GB limit). No Git LFS, CDN, external
+Current published tree: 60 files, 171,451,728 bytes (171.5 MB decimal; 21.4% of
+the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
 ## Tests
@@ -258,22 +400,39 @@ Electron. `npm run test:unit`, `npm run test:e2e` (expects port 4173) and
 small synthetic lossless inputs and is separate so normal development/CI remains
 independent of FFmpeg.
 
-- Unit tests cover metadata/schema/path/date/size validation, catalog/filesystem
-  consistency, FFmpeg-free tool helpers, album-relative URL resolution, player
-  album-switch stale-event/race guarantees, lazy loading, volume preservation,
-  catalog/album switch unit fixtures, migration byte identity/checksum evidence,
-  server MIME/range/traversal and legacy-format isolation, and importer
-  orchestration/rollback via fake subprocesses (orchestration evidence only —
-  never claimed as proof of real AAC encoding).
-- Cypress E2E plays real AAC audio in Chromium/Electron (and locally installed
-  Chrome/Firefox when run): the full existing single-album regression suite
+- Unit tests (124 tests) cover metadata/schema/path/date/size validation,
+  catalog/filesystem consistency, an independent `nwp` release regression
+  (membership, artist/title/year 2016, 33 tracks, `Mantua` bonus, front/back
+  artwork, reused file-integrity checks plus in-memory removal/year-mutation and
+  third-release proofs), FFmpeg-free tool helpers, album-relative URL
+  resolution, player stale-event/race guarantees, lazy loading, volume
+  preservation, catalog/album switch unit fixtures, migration byte
+  identity/checksum evidence, boot markup for catalog/album views and the single
+  relocatable notice, server MIME/range/traversal and legacy-format isolation,
+  and importer orchestration/rollback via fake subprocesses (orchestration
+  evidence only — never claimed as proof of real AAC encoding).
+- Cypress E2E (55 tests in Electron/Chromium) plays real AAC audio: the full
+  existing single-album regression suite pinned to one-album `19-22` isolation
   (progress, pause/resume, seeking/keyboard seek, rapid switching, stale events,
   missing/invalid audio recovery, legacy quality isolation, Range/206,
-  accessibility, 320 px phone layout, Media Session/volume) plus multi-album
-  discovery/selection with small synthetic fixture albums (real short AAC audio
-  fixture, correct asset per album, idle-on-switch/no autoplay/no audio while
-  browsing, within-album progression, rapid switching, failure/retry and artwork
-  fallback).
+  accessibility, 320 px phone layout, Media Session/volume), the catalog and URL
+  navigation suite with deterministic synthetic fixture albums (catalog order,
+  captions/neutral `—` and accessible link text, browse-without-listening,
+  pushState/popstate focus and modified clicks, direct entry/reload/unknown IDs,
+  single-album shortcut, idle-on-open, leave-during-playback reset/late-play/
+  seek-preview guards, volume/mute retention, theme reset/default, delayed/
+  failed catalog, manifest and artwork recovery with focus, scroll restoration,
+  long-text/320px layout, and a 390×844 long-list playback-recovery regression
+  asserting real viewport bounds for late-track 404 error/retry, blocked
+  guidance and ended/replay with the transport before any control click or
+  scroll-into-view), plus an unstubbed real-catalog smoke that enumerates
+  `site/catalog.json` dynamically, checks loaded front covers and captions,
+  plays track 01 of every published album on its canonical M4A, asserts complete
+  covers above the transport with manifest proportions at 1280×720 and 320×568,
+  and checks short landscape 568×320 and 1024×360 covers (width floor ≥120 px,
+  natural aspect, album metadata clear above the transport at scroll top,
+  reachable full artwork/first row/play control, no overflow) with portrait
+  resize restore on both releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
@@ -281,9 +440,14 @@ independent of FFmpeg.
   rollback orchestration).
 
 Local test readiness, remote CI and GitHub Pages deployment are separate states.
-Before a hardware-verified release, do a short manual pass on phone and desktop:
-listening, autoplay gesture, keyboard/focus, narrow width, 200% zoom, safe areas,
-reduced motion, screen reader and network interruption.
+Local phone/desktop renders were reviewed for the catalog, `nwp` and the updated
+`19:22` view (including 320px stacking, focus ring and themes), but automated
+tests cannot prove audible quality or physical-device behavior. Before a
+hardware-verified release, do a short manual pass on phone and desktop:
+listening (including all 33 `nwp` tracks), autoplay gesture, keyboard/focus,
+narrow width, 200% zoom, safe areas, reduced motion, screen reader and network
+interruption. The corrective −0.4 dB pre-quantization attenuation for `nwp` and
+its low-bitrate warnings should be included in that listening review.
 
 ## Deployment
 
@@ -311,19 +475,25 @@ Expect `200` with JSON content types for the metadata; `200` with
 `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and length `3706642` for the
 first audio request; and `206` with `Content-Range: bytes 0-99/3706642`,
 `Content-Length: 100` for the range request. In the browser network panel,
-playback should request only the selected `.m4a`, start without downloading whole
-files first, seek within a track, show no quality selector, and request no audio
-before a playback gesture; with a second published album, the **Wybierz album**
-picker should list releases in catalog order and switching should stop playback
-and leave the new album idle.
+`/ousgroup/` should show the catalog with only front-cover image requests and no
+audio requests until a play gesture; opening `?album=19-22` or `?album=nwp`
+directly should request only that album's front artwork; playback should request
+only the selected `.m4a`, start without downloading whole files first, seek
+within a track, show no quality selector, and never request back artwork. Back
+and Forward navigation should update the view without reloading or requesting
+audio, and returning to the catalog should stop playback and clear the audio
+source.
 
 Remaining manual release checks: audible playback and AAC-LC decoding on
 iOS/iPadOS 18+, Android 10+, macOS, Windows 10/11, mainstream Linux, Safari and
 Edge; autoplay gesture; network interruption/error/retry; keyboard/focus, screen
-reader, 200% zoom, safe areas, reduced motion and narrow/desktop layout; and
-GitHub Pages MIME/range/cache behavior. True Peak values were measured with
+reader, 200% browser zoom, safe areas, reduced motion and narrow/desktop layout;
+and GitHub Pages MIME/range/cache behavior. True Peak values were measured with
 FFmpeg 8.0.1 `ebur128`; other meters/encoder versions may report slightly
-different values, and clipping already present in source masters remains.
+different values, and clipping already present in source masters remains. The
+`nwp` 32-bit float supplied masters were converted to integer PCM source copies
+for audio standard v1 (see above); this is a technical import fact, not a
+listening-quality verification.
 
 ## OpenCode harness
 

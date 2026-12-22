@@ -49,9 +49,14 @@ ambiguous mappings are rejected):
   field), per-track `source`/`output` measurements (`output.bitrateBps` is the
   content-dependent measured average; `truePeakDb` is finite dBTP or explicit
   `null` for measured digital silence) and SHA-256
-  checksums (source checksum when the lossless master is available; output
-  checksum always, verified against the published file by `verify:catalog`),
-  `totals`, `artwork`, `verification` and `warnings`.
+  checksums (source checksum of the lossless file actually supplied to the
+  importer when available; output checksum always, verified against the
+  published file by `verify:catalog`), `totals`, `artwork`, `verification` and
+  `warnings`. If a supplied float master had to be converted to a supported
+  integer PCM input with documented pre-quantization attenuation, report
+  `source.sha256` still identifies that prepared input, not the original master;
+  preparation gain/original hashes remain separate private evidence and must not
+  be conflated with `encoding.uniformGainDb` or the combined reduction.
 
 ## Change classes
 
@@ -130,9 +135,11 @@ ambiguous mappings are rejected):
    change for a routine album.
 9. **Run the existing checks:** `npm test` (FFmpeg-free unit + Cypress E2E) and
    `node .opencode/check.mjs` when touching harness-related files; `npm test`
-   remains required for release PRs. For the first multi-album release, verify the
-   multi-album selector appears and behaves via the existing tests; do not add
-   temporary albums to production `site/`.
+   remains required for release PRs. The data-driven catalog reads
+   `site/catalog.json` and each validated `album.json`, so a routine import
+   appears automatically on `/ousgroup/` with no application, test or schema
+   change; the single-release shortcut becomes the catalog when a second entry
+   exists. Do not add temporary albums to production `site/`.
 10. **Obtain risk-appropriate review** through the existing harness. Routine
     content imports use the release report/verification evidence and independent
     review proportionately; replacement, standard changes, app/importer edits or
@@ -186,9 +193,11 @@ the public site). It records album ID/title/artist, audio standard version, FFmp
 target, 280 kb/s measured-bitrate upper safeguard and 240 kb/s diagnostic warning
 threshold), source parameters, per-track source/output duration, measured bitrate,
 decoded True Peak (finite dBTP or explicit `null` for measured digital silence),
-byte sizes and SHA-256 of output files (plus source master SHA-256 where supplied;
-the migrated `19-22` report omits source checksums because the original masters
-remain outside the repository), artwork manifest, verification checks and
-warnings. It does not contain absolute local paths, secrets or unnecessary source
-metadata. Historical reports with `encoding.bitrateRangeBps: [240000, 280000]`
+byte sizes and SHA-256 of output files (plus SHA-256 of the lossless input
+files supplied to the importer; for converted inputs that is the prepared PCM
+copy, while original-master hashes and preparation gain/total gain stay
+separate; the migrated `19-22` report omits source checksums because the original
+masters remain outside the repository), artwork manifest, verification checks
+and warnings. It does not contain absolute local paths, secrets or unnecessary
+source metadata. Historical reports with `encoding.bitrateRangeBps: [240000, 280000]`
 remain valid as evidence without rewriting their measurements.

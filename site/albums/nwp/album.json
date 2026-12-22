@@ -1,0 +1,434 @@
+{
+  "version": 1,
+  "audioStandard": 1,
+  "id": "nwp",
+  "title": "(N)asz (W)spólny (P)rojekt",
+  "artist": "Tech",
+  "releaseDate": "2016",
+  "credits": [
+    {
+      "role": "Wykonawcy",
+      "name": "Tech x Łysy"
+    }
+  ],
+  "artwork": {
+    "cover": {
+      "src": "artwork/cover.webp",
+      "width": 1200,
+      "height": 1148,
+      "alt": "Okładka albumu Tech – (N)asz (W)spólny (P)rojekt w sepiolowo-brązowej tonacji: kolaż zdjęć mężczyzn, pośrodku duży napis TECH x ŁYSY, pod nim (N)ASZ (W)SPOLNY (P)ROJEKT, w lewym górnym rogu napis NIELEGAL II 2015.",
+      "variants": [
+        {
+          "src": "artwork/cover-128.webp",
+          "width": 128,
+          "height": 122
+        },
+        {
+          "src": "artwork/cover-320.webp",
+          "width": 320,
+          "height": 306
+        },
+        {
+          "src": "artwork/cover-640.webp",
+          "width": 640,
+          "height": 612
+        }
+      ]
+    },
+    "back": {
+      "src": "artwork/back.webp",
+      "width": 1801,
+      "height": 1417,
+      "alt": "Tylna okładka albumu Tech – (N)asz (W)spólny (P)rojekt: po lewej lista utworów 1–32 oraz pozycja + BonusTrack: Mantua, po prawej sepiolowe zdjęcie podwórza z budynkami, po bokach pionowe napisy TECH x ŁYSY – (N)ASZ (W)SPOLNY (P)ROJEKT."
+    }
+  },
+  "tracks": [
+    {
+      "number": 1,
+      "title": "Intro",
+      "src": "audio/01.m4a",
+      "duration": 40.713991,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "(N)ic (W)ięcej (P)oza...",
+      "src": "audio/02.m4a",
+      "duration": 154.340998,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "Robi się stromo",
+      "src": "audio/03.m4a",
+      "duration": 106.702993,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 4,
+      "title": "Wsiadasz?",
+      "src": "audio/04.m4a",
+      "duration": 222.423991,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "title": "Nox",
+      "src": "audio/05.m4a",
+      "duration": 45.580998,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "title": "Mieszkaniec planety X",
+      "src": "audio/06.m4a",
+      "duration": 175.917007,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "title": "Będzie warto",
+      "src": "audio/07.m4a",
+      "duration": 64.036009,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "title": "Odrobić straty (Z-Y D)",
+      "src": "audio/08.m4a",
+      "duration": 116.4,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "title": "ODDNAlazłem",
+      "src": "audio/09.m4a",
+      "duration": 106.490998,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "title": "S.K.I.T.O.G",
+      "src": "audio/10.m4a",
+      "duration": 24.973991
+    },
+    {
+      "number": 11,
+      "title": "Bohater ostatniej akcji (BOA)",
+      "src": "audio/11.m4a",
+      "duration": 70.026009,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Rekiny",
+      "src": "audio/12.m4a",
+      "duration": 45.096009,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 13,
+      "title": "Ci co...",
+      "src": "audio/13.m4a",
+      "duration": 77.062993,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 14,
+      "title": "Czarny statek",
+      "src": "audio/14.m4a",
+      "duration": 69.019002,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 15,
+      "title": "Szyte złotymi nićmi",
+      "src": "audio/15.m4a",
+      "duration": 46.319002,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 16,
+      "title": "(N)ie (W)ystarczy (P)lanować",
+      "src": "audio/16.m4a",
+      "duration": 119.178005,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 17,
+      "title": "Pułapka",
+      "src": "audio/17.m4a",
+      "duration": 103.695011,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 18,
+      "title": "Wszystko FUNKcjonuje jak należy",
+      "src": "audio/18.m4a",
+      "duration": 98.775011,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 19,
+      "title": "Z drugiej strony",
+      "src": "audio/19.m4a",
+      "duration": 88.34,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 20,
+      "title": "S.K.I.T.O.D.P",
+      "src": "audio/20.m4a",
+      "duration": 15.445011
+    },
+    {
+      "number": 21,
+      "title": "Bonsai",
+      "src": "audio/21.m4a",
+      "duration": 95.51,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 22,
+      "title": "Czy jeszcze to odzyskam?",
+      "src": "audio/22.m4a",
+      "duration": 81.911995,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 23,
+      "title": "Co się dzieje z Techem?",
+      "src": "audio/23.m4a",
+      "duration": 118.199002,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 24,
+      "title": "Z zamkniętego okna widok na świat",
+      "src": "audio/24.m4a",
+      "duration": 93.869002,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 25,
+      "title": "ghOUSt",
+      "src": "audio/25.m4a",
+      "duration": 120.517007,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 26,
+      "title": "Czar chwili",
+      "src": "audio/26.m4a",
+      "duration": 55.157007,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 27,
+      "title": "Ślady Feat. Łysy",
+      "src": "audio/27.m4a",
+      "duration": 96.4,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 28,
+      "title": "In Mexico",
+      "src": "audio/28.m4a",
+      "duration": 69.333991,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 29,
+      "title": "Let's Get Ready To Rumble",
+      "src": "audio/29.m4a",
+      "duration": 78.721995,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 30,
+      "title": "Pozwól mi być tu",
+      "src": "audio/30.m4a",
+      "duration": 104.71,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 31,
+      "title": "Jr.",
+      "src": "audio/31.m4a",
+      "duration": 107.245011,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        }
+      ]
+    },
+    {
+      "number": 32,
+      "title": "Outro",
+      "src": "audio/32.m4a",
+      "duration": 9.001995
+    },
+    {
+      "number": 33,
+      "title": "Mantua",
+      "src": "audio/33.m4a",
+      "duration": 104.850998,
+      "bonus": true,
+      "credits": [
+        {
+          "role": "Produkcja",
+          "name": "Łysy"
+        },
+        {
+          "role": "Produkcja",
+          "name": "Dj Monk"
+        },
+        {
+          "role": "Produkcja",
+          "name": "DarkBeatz"
+        }
+      ]
+    }
+  ]
+}

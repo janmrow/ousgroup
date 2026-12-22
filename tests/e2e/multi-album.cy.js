@@ -1,27 +1,43 @@
-// Multi-album contract (site/catalog.json + per-album manifests):
-// - boot fetches catalog and ALL album manifests; >1 album shows the native
-//   picker (#album-select[data-album-select] in [data-album-picker], label
-//   "Wybierz album", options `${artist} – ${title}${year ? ' · '+year : ''}`),
-//   a single album hides it.
-// - switching is synchronous (manifests preloaded): it stops the old album,
-//   clears its source, lands idle/0 with no autoplay and no audio fetch,
-//   preserves volume, and updates header/cover/tracklist/credits/meta and
-//   Media Session. Playback, seek, progression and boundaries then stay
-//   inside the newly selected album.
-// - catalog/manifest boot failures hide the layout and disable transport
-//   with the exact Polish notice; [data-retry] recovers; cover failures
-//   fall back in place.
+// Catalog + URL navigation contract (replaces the former native picker):
 //
-// Metadata is intercepted with synthetic manifests (synthetic-a/b). Track
-// audio URLs are fixed by the runtime contract (audio/NN.m4a relative to the
-// manifest), so the intercepts fulfill them with the tiny committed real AAC
-// fixture (tests/fixtures/audio-2s.m4a, ~2 s), served with proper
-// single-range 206 slicing so seeking/ended behave like the real server.
-// Artwork is fulfilled with the tiny committed WebP fixture (128x128).
+// DOM contract implemented by site/index.html + site/app.js:
+// - [data-catalog-view] (hidden on boot) holds [data-catalog-list] with one
+//   generated native link per catalog entry, in catalog order:
+//   <a data-catalog-link data-album-id="<id>" href="?album=<id>"> containing
+//   <img data-catalog-cover width height alt="" src/srcset/sizes from the
+//   manifest cover>, <span data-catalog-cover-fallback hidden> (cover alt
+//   text when the image fails) and a caption with artist, title and year
+//   (year only when releaseDate exists). The link's accessible name comes
+//   from its contents and covers artwork + caption in one focusable link.
+// - [data-album-view] is the existing player page; it contains
+//   <a data-back-link href="./">Wszystkie albumy</a>, hidden when the
+//   catalog holds a single album (direct-album shortcut, no catalog).
+// - Exactly one shared [data-notice] / [data-status-text] / [data-retry] /
+//   [data-restart] / [data-live] exists; it may be relocated between a page
+//   slot and a transport slot so loading and Polish load errors stay
+//   usable on the catalog route while playback errors/ended actions stay
+//   visible with the transport at any scroll position.
+// - [data-player] (transport) and .skip-link are hidden on the catalog and
+//   during boot/load errors; both appear only in the album view. The skip
+//   link keeps href="#play-toggle" in the album view.
+// - Catalog document.title is "OusGroup"; album titles keep the existing
+//   `${artist} – ${title} · OusGroup` format. Unknown/malformed ?album=
+//   values fall back to the catalog with a short Polish explanation in
+//   [data-status-text] that never echoes the requested id.
+// - Ordinary link activation uses the History API (pushState, no reload);
+//   popstate (Back/Forward) re-renders without pushing again and restores
+//   focus to the originating catalog link. Modified clicks (ctrl/meta/
+//   shift/middle) are left to the browser (no interception).
+//
+// Metadata is intercepted with synthetic manifests (synthetic-a/b/long).
+// Track audio URLs are fixed by the runtime contract (audio/NN.m4a relative
+// to the manifest), so intercepts fulfill them with the tiny committed real
+// AAC fixture (tests/fixtures/audio-2s.m4a, ~2 s) with single-range 206
+// slicing. Artwork is fulfilled with the tiny committed WebP (128x128).
 // NOTE: after removeAttribute('src')+load() a browser may keep
 // audio.currentSrc pointing at the last resource while src (property and
-// attribute) is empty — switch assertions therefore check src/paused and
-// the absence of new audio requests, not currentSrc emptiness.
+// attribute) is empty — cleared-state assertions therefore check src/paused
+// and the absence of new audio requests, not currentSrc emptiness.
 
 const TRACK_DURATION = 2;
 
@@ -97,11 +113,30 @@ const ALBUM_B = syntheticAlbum({
   ],
 });
 
+const ALBUM_LONG = syntheticAlbum({
+  id: 'synthetic-long',
+  title: 'Album o Bardzo Długim Tytule Który Musi Się Złamać Bez Przepełnienia',
+  artist: 'Artystka z Bardzo Długim Nazwiskiem Trudnym Do Złożenia W Wąskim Widoku',
+  alt: 'Bardzo długi tekst alternatywny okładki służący wyłącznie jako zapasowa powierzchnia przy błędzie ładowania grafiki',
+  tracks: [{ title: 'Long One' }],
+});
+
+// 33-track list mirroring the late-track/end geometry of a long release
+// (track 30 failure, track 33 end/replay) on the tiny synthetic fixture.
+const ALBUM_LONG_LIST = syntheticAlbum({
+  id: 'synthetic-long-list',
+  title: 'Long List Album',
+  artist: 'Long Artist',
+  alt: 'Long list cover alt text',
+  tracks: Array.from({ length: 33 }, (_, index) => ({ title: `Long ${index + 1}` })),
+});
+
 const flags = {
   albums: ['synthetic-a', 'synthetic-b'],
   failCatalog: false,
   failAlbumB: false,
   failArtworkB: false,
+  failLongTrack30: false,
   delayCatalog: false,
   delayArtworkB: false,
 };
@@ -122,6 +157,7 @@ function resetFlags() {
   flags.failCatalog = false;
   flags.failAlbumB = false;
   flags.failArtworkB = false;
+  flags.failLongTrack30 = false;
   flags.delayCatalog = false;
   flags.delayArtworkB = false;
   releaseDelayedArtworkB = null;
@@ -133,6 +169,10 @@ function resetFlags() {
 }
 
 function replyAudio(req) {
+  if (flags.failLongTrack30 && req.url.includes('/albums/synthetic-long-list/audio/30.m4a')) {
+    req.reply({ statusCode: 404, headers: { 'cache-control': 'no-store' }, body: 'Not Found' });
+    return;
+  }
   const buffer = audioBuffer();
   const total = buffer.length;
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -216,16 +256,123 @@ function assistiveSeekTo(seconds) {
   });
 }
 
-function selectAlbum(id) {
-  cy.get('[data-album-select]').select(id);
+function expectCatalog() {
+  cy.get('[data-catalog-view]').should('be.visible');
+  cy.get('[data-album-view]').should('be.hidden');
+  // No visible/focusable transport (and no reserved player chrome) here.
+  cy.get('[data-player]').should('be.hidden');
+  cy.get('.skip-link').should('be.hidden');
+  cy.get('#audio').should('have.length', 1);
+  cy.get('[data-album-picker], [data-album-select]').should('not.exist');
 }
 
-function expectReady() {
-  cy.get('[data-play-toggle]').should('not.be.disabled');
+// Synthetic albums have no scoped theme (future/unknown ids fall back to
+// the default :root palette): no data-album-theme and default theme-color,
+// on the catalog and in album view, with no leak when switching views.
+function expectDefaultTheme() {
+  cy.get('html').should(($html) => {
+    const el = $html.get(0);
+    expect(el.hasAttribute('data-album-theme'), 'no scoped album theme').to.eq(false);
+    expect(el.dataset.albumTheme, 'dataset.albumTheme unset').to.eq(undefined);
+  });
+  cy.get('meta[name="theme-color"]').should('have.attr', 'content', '#072125');
+}
+
+function expectAlbumReady() {
   cy.get('[data-album-view]').should('be.visible');
+  cy.get('[data-catalog-view]').should('be.hidden');
+  cy.get('[data-player]').should('be.visible');
+  cy.get('[data-play-toggle]').should('not.be.disabled');
+  cy.get('[data-back-link]').should('be.visible').and('have.attr', 'href', './');
 }
 
-describe('multi-album catalog and switching', () => {
+function expectIdle() {
+  cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
+  cy.get('[data-elapsed]').should('have.text', '0:00');
+  cy.get('[data-seek]').should('be.disabled');
+  cy.get('[data-play-toggle]').should('have.attr', 'aria-label', 'Odtwórz');
+  cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
+  cy.get('#audio').should(($audio) => {
+    expect($audio.prop('paused'), 'idle/paused').to.eq(true);
+    // currentSrc may still name the last resource after src removal (see
+    // header note) — the cleared-state contract is src ''/attribute gone.
+    expect($audio.prop('src'), 'src property cleared').to.eq('');
+    expect($audio.attr('src'), 'src attribute removed').to.not.exist;
+  });
+}
+
+function expectNoAudioRequests() {
+  cy.get('@syntheticMedia.all').should('have.length', 0);
+}
+
+// Actual viewport geometry, not Cypress `be.visible` (which is satisfied
+// offscreen) and never scrolls anything into view: notice text, the shown
+// notice action (when given), transport and play toggle must all lie fully
+// inside the viewport at the current scroll position, and the current
+// track row must be in the viewport and hit-testable (not covered by the
+// fixed transport/notice). Retries via cy.window().should until the state
+// settles, so callers must first wait for the error/ended text itself.
+function expectNoticeAndTransportInViewport(label, rowIndex, actionSelector) {
+  cy.window().should((win) => {
+    const doc = win.document;
+    const inViewport = (name, el) => {
+      expect(el, `${label}: ${name} exists`).to.exist;
+      const rect = el.getBoundingClientRect();
+      expect(rect.width, `${label}: ${name} width`).to.be.gt(0);
+      expect(rect.height, `${label}: ${name} height`).to.be.gt(0);
+      expect(rect.top, `${label}: ${name} top inside viewport`).to.be.gte(-1);
+      expect(rect.bottom, `${label}: ${name} bottom inside viewport`).to.be.lte(win.innerHeight + 1);
+      expect(rect.left, `${label}: ${name} left inside viewport`).to.be.gte(-1);
+      expect(rect.right, `${label}: ${name} right inside viewport`).to.be.lte(win.innerWidth + 1);
+      return rect;
+    };
+    inViewport('notice', doc.querySelector('[data-notice]'));
+    inViewport('notice text', doc.querySelector('[data-status-text]'));
+    if (actionSelector) inViewport('notice action', doc.querySelector(actionSelector));
+    inViewport('transport', doc.querySelector('[data-player]'));
+    inViewport('play toggle', doc.querySelector('[data-play-toggle]'));
+    const row = doc.querySelector(`[data-track-index="${rowIndex}"]`);
+    const rowRect = inViewport('current track row', row);
+    const centreX = Math.min(Math.max(rowRect.left + rowRect.width / 2, 1), win.innerWidth - 1);
+    const centreY = Math.min(Math.max(rowRect.top + rowRect.height / 2, 1), win.innerHeight - 1);
+    const hit = doc.elementFromPoint(centreX, centreY);
+    expect(row === hit || row.contains(hit), `${label}: current track row is not obscured`).to.eq(true);
+  });
+}
+
+const catalogLink = (id) => `[data-catalog-link][data-album-id="${id}"]`;
+
+// Ordinary activation: native link click, app-level pushState (no reload).
+function openAlbum(id) {
+  cy.get(catalogLink(id)).click();
+  expectAlbumReady();
+}
+
+function backHome() {
+  cy.get('[data-back-link]').click();
+  expectCatalog();
+}
+
+// Full background Space press (keydown+keyup) on <body>, outside controls.
+function pressBackgroundSpace() {
+  cy.get('body').then(($body) => {
+    const body = $body.get(0);
+    const win = body.ownerDocument.defaultView;
+    for (const type of ['keydown', 'keyup']) {
+      body.dispatchEvent(
+        new win.KeyboardEvent(type, { key: ' ', code: 'Space', bubbles: true, cancelable: true }),
+      );
+    }
+  });
+}
+
+function setVolumeAndMute($box) {
+  const el = $box.find('[data-volume]').get(0);
+  el.value = '0.25';
+  el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true }));
+}
+
+describe('album catalog and URL navigation', () => {
   before(() => {
     cy.readFile('tests/fixtures/audio-2s.m4a', 'base64').then((data) => {
       audioBase64 = data;
@@ -279,6 +426,12 @@ describe('multi-album catalog and switching', () => {
       }
       req.reply({ statusCode: 200, contentType: 'application/json', body: ALBUM_B });
     }).as('albumB');
+    cy.intercept('GET', '**/albums/synthetic-long/album.json', (req) => {
+      req.reply({ statusCode: 200, contentType: 'application/json', body: ALBUM_LONG });
+    }).as('albumLong');
+    cy.intercept('GET', '**/albums/synthetic-long-list/album.json', (req) => {
+      req.reply({ statusCode: 200, contentType: 'application/json', body: ALBUM_LONG_LIST });
+    }).as('albumLongList');
     cy.intercept('GET', '**/albums/synthetic-a/artwork/*.webp', (req) => {
       req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
     }).as('artworkA');
@@ -309,159 +462,282 @@ describe('multi-album catalog and switching', () => {
       respond();
       return undefined;
     }).as('artworkB');
+    cy.intercept('GET', '**/albums/synthetic-long/artwork/*.webp', (req) => {
+      req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
+    }).as('artworkLong');
+    cy.intercept('GET', '**/albums/synthetic-long-list/artwork/*.webp', (req) => {
+      req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
+    }).as('artworkLongList');
     cy.intercept('GET', '**/albums/synthetic-*/audio/*.m4a', replyAudio).as('syntheticMedia');
   });
 
-  it('boot: picker visible with Polish label and exact option texts/values, first album shown, zero audio requests before intent', () => {
+  it('boot with two albums: catalog in source order with linked covers/captions, no transport, zero audio requests before intent', () => {
     cy.visit('/ousgroup/');
-    expectReady();
+    expectCatalog();
+    cy.get('[data-notice]').should('be.hidden');
+    cy.title().should('eq', 'OusGroup');
+    expectDefaultTheme();
 
-    cy.get('[data-album-picker]').should('be.visible');
-    cy.get('[data-album-picker] label').should('have.text', 'Wybierz album');
-    cy.get('[data-album-select]').should('have.value', 'synthetic-a');
-    cy.get('[data-album-select] option').should(($options) => {
-      expect($options.map((_, el) => el.textContent).get(), 'option texts in catalog order').to.deep.eq([
-        'Artist A – Album A · 2020',
-        'Artist B – Album B',
-      ]);
-      expect($options.map((_, el) => el.value).get(), 'option values are album ids').to.deep.eq([
+    cy.get('[data-catalog-link]').should('have.length', 2);
+    cy.get('[data-catalog-link]').should(($links) => {
+      expect($links.map((_, el) => el.getAttribute('data-album-id')).get(), 'ids in catalog order').to.deep.eq([
         'synthetic-a',
         'synthetic-b',
       ]);
+      expect($links.map((_, el) => el.getAttribute('href')).get(), 'real relative album hrefs').to.deep.eq([
+        '?album=synthetic-a',
+        '?album=synthetic-b',
+      ]);
+      expect($links.get(0).textContent.replace(/\s+/g, ' '), 'A caption').to.include('Artist A');
+      expect($links.get(0).textContent.replace(/\s+/g, ' '), 'A caption').to.include('Album A');
+      expect($links.get(0).textContent.replace(/\s+/g, ' '), 'A caption carries the year').to.include('2020');
+      expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B caption').to.include('Artist B');
+      expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B caption').to.include('Album B');
+      expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B has no releaseDate, so no year').to.not.match(/·\s*\d{4}/);
+      // Accessible name keeps artist and title separated (no glued spans)
+      // and the missing-date branch shows the neutral Polish-friendly dash.
+      expect($links.get(0).textContent.replace(/\s+/g, ' '), 'A accessible caption').to.include('Artist A – Album A');
+      expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B accessible caption').to.include('Artist B – Album B');
+      expect($links.get(0).querySelector('.catalog-year').textContent, 'A year caption').to.eq('2020');
+      expect($links.get(1).querySelector('.catalog-year').textContent, 'B neutral year dash').to.eq('—');
     });
 
-    cy.get('[data-artist]').should('have.text', 'Artist A');
-    cy.get('[data-album-title]').should('have.text', 'Album A');
-    cy.get('[data-album-meta]').should(($meta) => {
-      const text = $meta.text().replace(/\s+/g, ' ').trim();
-      expect(text).to.include('2020');
-      expect(text).to.include('2 utwory');
-    });
-    cy.get('[data-cover]').should(($img) => {
-      expect($img.prop('currentSrc')).to.include('/albums/synthetic-a/artwork/cover.webp');
-      expect($img.prop('alt')).to.eq('Cover A alt text');
-    });
-    cy.get('[data-cover]').should('be.visible');
-    // Transport art starts hidden and only appears once album artwork loads.
-    cy.get('[data-transport-art]').should('be.visible');
-    cy.get('[data-track-index="0"]').should('contain.text', 'A One');
-    cy.get('[data-track-index="1"]').should('contain.text', 'A Two');
-    cy.get('.track-bonus').should('have.length', 1);
-    cy.get('[data-credits]').should(($credits) => {
-      const text = $credits.text();
-      expect(text).to.include('Producer: Anna A');
-      expect(text).to.include('Cover A credit person');
-      expect(text).to.include('Michal A');
-    });
+    // One native link per release covering artwork + caption, with the
+    // manifest dimensions reserved and the front cover actually loaded.
+    for (const id of ['synthetic-a', 'synthetic-b']) {
+      cy.get(`${catalogLink(id)} [data-catalog-cover]`).should(($img) => {
+        expect($img.prop('tagName'), `${id}: cover is an img`).to.eq('IMG');
+        // Reserved dimensions are the manifest content attributes; the
+        // width/height IDL properties reflect the rendered CSS size once
+        // the responsive catalog image is visible (layout tests own rects).
+        expect($img.get(0).getAttribute('width'), `${id}: manifest width reserved`).to.eq('128');
+        expect($img.get(0).getAttribute('height'), `${id}: manifest height reserved`).to.eq('128');
+        expect($img.prop('naturalWidth'), `${id}: cover loaded`).to.be.gt(0);
+        expect($img.prop('currentSrc'), `${id}: front cover src`).to.include(`/albums/${id}/artwork/cover.webp`);
+      });
+      cy.get(`${catalogLink(id)} [data-catalog-cover-fallback]`).should('be.hidden');
+    }
 
-    // Browsing the catalog/boot must not fetch audio.
-    cy.get('@syntheticMedia.all').should('have.length', 0);
+    // Browsing the catalog must not fetch any album audio, and the single
+    // audio element must carry no source.
+    expectNoAudioRequests();
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentSrc')).to.eq('');
       expect($audio.prop('paused')).to.eq(true);
+      expect($audio.attr('preload')).to.eq('none');
     });
-    cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
   });
 
-  it('loading: delayed catalog shows the loading notice with the album view hidden, then recovers', () => {
-    cy.then(() => {
-      flags.delayCatalog = true;
-    });
+  it('browse without listening: hover/focus/open/Back/Forward fetch no audio, navigation is pushState without reload, focus returns to the originating cover', () => {
     cy.visit('/ousgroup/');
-    // The catalog response is held by the promise gate until released
-    // below, so the loading surface is stable for exactly as long as the
-    // gate is held (no timer window to race).
-    cy.get('[data-status-text]').then(($text) => {
-      expect($text.text().trim(), 'boot loading text').to.eq('Ładowanie albumów…');
-    });
-    cy.get('[data-album-view]').should('be.hidden');
-    cy.get('[data-transport-art]').should('be.hidden');
-    cy.get('[data-play-toggle]').should('be.disabled');
+    expectCatalog();
 
-    cy.wrap(null).should(() => {
-      expect(releaseDelayedCatalog, 'delayed catalog gate installed').to.be.a('function');
+    // Hover and keyboard-focus every cover: still no audio, no view change.
+    for (const id of ['synthetic-a', 'synthetic-b']) {
+      cy.get(catalogLink(id)).trigger('mouseover').trigger('mouseenter').focus();
+      cy.focused().should('have.attr', 'data-album-id', id);
+    }
+    expectNoAudioRequests();
+    cy.get('[data-catalog-view]').should('be.visible');
+
+    // Marker proves ordinary navigation below does not reload the document.
+    cy.window().then((win) => {
+      win.__catalogNavMarker = 'same-document';
     });
-    cy.then(() => releaseDelayedCatalog());
-    cy.get('[data-album-picker]').should('be.visible');
+
+    openAlbum('synthetic-a');
+    cy.location().should((loc) => {
+      expect(loc.pathname).to.eq('/ousgroup/');
+      expect(loc.search).to.eq('?album=synthetic-a');
+    });
     cy.get('[data-artist]').should('have.text', 'Artist A');
-    expectReady();
-    cy.get('[data-transport-art]').should('be.visible');
-  });
-
-  it('single album in catalog: picker hidden with no options, playback works in that album', () => {
-    cy.then(() => {
-      flags.albums = ['synthetic-a'];
-    });
-    cy.visit('/ousgroup/');
-    expectReady();
-    cy.get('[data-album-picker]').should('be.hidden');
-    cy.get('[data-album-select] option').should('have.length', 0);
     cy.get('[data-album-title]').should('have.text', 'Album A');
-
-    cy.get('[data-play-toggle]').click();
-    expectPlaying('/albums/synthetic-a/audio/01.m4a');
-    expectProgress();
-    cy.get('@syntheticMedia.all').should((interceptions) => {
-      expect(interceptions.length).to.be.gte(1);
-      for (const interception of interceptions) {
-        expect(interception.request.url).to.include('/albums/synthetic-a/audio/01.m4a');
-      }
+    expectIdle();
+    expectNoAudioRequests();
+    cy.window().should((win) => {
+      expect(win.__catalogNavMarker, 'pushState navigation, no reload').to.eq('same-document');
     });
-    cy.get('[data-play-toggle]').click();
-    expectPaused('/albums/synthetic-a/audio/01.m4a');
+
+    cy.go('back');
+    expectCatalog();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('');
+    });
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-a');
+    expectNoAudioRequests();
+
+    cy.go('forward');
+    expectAlbumReady();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('?album=synthetic-a');
+    });
+    cy.get('[data-album-title]').should('have.text', 'Album A');
+    expectIdle();
+    expectNoAudioRequests();
+    cy.window().should((win) => {
+      expect(win.__catalogNavMarker, 'popstate without reload').to.eq('same-document');
+    });
   });
 
-  it('switch while playing: stops previous album, clears source, idle/0, no autoplay and no new audio fetch, volume preserved, all album UI updates', () => {
-    let volumeChecked = false;
+  it('keyboard: Enter on a catalog link opens the album, Enter on the back link returns home with focus on the originating cover', () => {
     cy.visit('/ousgroup/');
-    expectReady();
+    expectCatalog();
 
-    cy.get('[data-volume-box]').then(($box) => {
-      if ($box.prop('hidden')) return;
-      volumeChecked = true;
-      const el = $box.find('[data-volume]').get(0);
-      el.value = '0.25';
-      el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true }));
+    cy.get(catalogLink('synthetic-b')).focus().type('{enter}');
+    expectAlbumReady();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('?album=synthetic-b');
     });
-
-    cy.get('[data-track-index="0"]').click();
-    expectPlaying('/albums/synthetic-a/audio/01.m4a');
-    expectProgress();
-
-    selectAlbum('synthetic-b');
-
-    cy.get('#audio').should(($audio) => {
-      expect($audio.prop('paused'), 'previous album stopped').to.eq(true);
-      // currentSrc may still name the last resource after src removal (see
-      // header note) — the cleared-state contract is src ''/attribute gone.
-      expect($audio.prop('src'), 'src property cleared').to.eq('');
-      expect($audio.attr('src'), 'src attribute removed').to.not.exist;
-      if (volumeChecked) {
-        expect($audio.prop('volume'), 'volume preserved across switch').to.be.closeTo(0.25, 0.01);
-      }
-    });
-    cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
-    cy.get('[data-state-text]').should('have.text', 'Wybrany · 01/2');
-    cy.get('[data-elapsed]').should('have.text', '0:00');
-    cy.get('[data-seek]').should('be.disabled');
-    cy.get('[data-play-toggle]').should('have.attr', 'aria-label', 'Odtwórz');
-
-    // No autoplay and no audio fetch for album B while merely browsing it.
-    cy.get('@syntheticMedia.all').should((interceptions) => {
-      expect(interceptions.length, 'audio requests').to.be.gte(1);
-      for (const interception of interceptions) {
-        expect(interception.request.url, 'only album A was ever fetched').to.include('/albums/synthetic-a/audio/');
-      }
-    });
-
-    // Header/meta/cover/tracklist/credits all describe album B now.
     cy.get('[data-artist]').should('have.text', 'Artist B');
-    cy.get('[data-album-title]').should('have.text', 'Album B');
     cy.get('[data-album-meta]').should(($meta) => {
       const text = $meta.text().replace(/\s+/g, ' ').trim();
       expect(text, 'B has no releaseDate, so no year in meta').to.not.include('2020');
       expect(text).to.include('2 utwory');
     });
+    expectIdle();
+    expectNoAudioRequests();
+
+    cy.get('[data-back-link]').should('have.text', 'Wszystkie albumy').focus().type('{enter}');
+    expectCatalog();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('');
+    });
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-b');
+    expectNoAudioRequests();
+  });
+
+  it('modified clicks are not intercepted: ctrl/meta/shift/middle leave URL, view and audio untouched in this tab', () => {
+    cy.visit('/ousgroup/');
+    expectCatalog();
+
+    cy.get(catalogLink('synthetic-a')).then(($link) => {
+      const el = $link.get(0);
+      const win = el.ownerDocument.defaultView;
+      const cases = [
+        ['ctrl', { ctrlKey: true }],
+        ['meta', { metaKey: true }],
+        ['shift', { shiftKey: true }],
+        ['middle', { button: 1 }],
+      ];
+      // A synthetic click dispatched on a real <a href> would otherwise be
+      // followed in this tab by Electron (untrusted activation does not
+      // model new-tab handling). A window bubble listener runs after the
+      // app's catalog-list handler: it records whether the app already
+      // called preventDefault(), then preventDefaults the synthetic event
+      // itself so no same-tab navigation can happen. The recorded value
+      // (false) is what proves the app left the click un-intercepted.
+      const recordedDefaultPrevented = [];
+      const recordAndBlockSynthetic = (event) => {
+        if (event.target !== el) return;
+        recordedDefaultPrevented.push(event.defaultPrevented);
+        event.preventDefault();
+      };
+      win.addEventListener('click', recordAndBlockSynthetic);
+      try {
+        for (const [, init] of cases) {
+          el.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true, ...init }));
+        }
+      } finally {
+        win.removeEventListener('click', recordAndBlockSynthetic);
+      }
+      expect(recordedDefaultPrevented, 'every modified click reached window').to.have.length(cases.length);
+      cases.forEach(([label], index) => {
+        expect(recordedDefaultPrevented[index], `app did not intercept ${label} click`).to.eq(false);
+      });
+    });
+
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('');
+    });
+    expectCatalog();
+    expectNoAudioRequests();
+  });
+
+  it('direct album entry: requested album only, no unrelated artwork requested, idle, reload keeps the album, back link returns to the catalog', () => {
+    cy.visit('/ousgroup/?album=synthetic-b');
+    expectAlbumReady();
+    cy.get('[data-artist]').should('have.text', 'Artist B');
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    cy.get('[data-cover]').should(($img) => {
+      expect($img.prop('currentSrc')).to.include('/albums/synthetic-b/artwork/cover.webp');
+      expect($img.prop('alt')).to.eq('Cover B alt text');
+    });
+    cy.get('[data-cover]').should('be.visible');
+    cy.get('[data-transport-art]').should('be.visible');
+    expectIdle();
+    expectNoAudioRequests();
+    // Direct entry must not download the other album's cover. (Manifest
+    // JSON for catalog resolution may load; artwork must not.)
+    cy.get('@artworkA.all').should('have.length', 0);
+
+    cy.reload();
+    expectAlbumReady();
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    expectIdle();
+    expectNoAudioRequests();
+
+    backHome();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('');
+    });
+    cy.get(catalogLink('synthetic-b')).should('be.visible');
+  });
+
+  it('unknown or malformed album ids fall back to the catalog with a Polish explanation that never echoes the id, and fetch no audio', () => {
+    for (const raw of ['no-such-album', '..%2F..%2Fsecret', 'SYNTHETIC-A', 'synthetic-a%20x', '%3Cscript%3E']) {
+      cy.visit(`/ousgroup/?album=${raw}`);
+      expectCatalog();
+      cy.get('[data-notice]').should('be.visible');
+      cy.get('[data-status-text]').should(($text) => {
+        const message = $text.text().replace(/\s+/g, ' ').trim();
+        expect(message.length, `explanation present for ${raw}`).to.be.gt(0);
+        expect(message, 'explanation is about the album').to.match(/album/i);
+        const decoded = decodeURIComponent(raw);
+        expect(message, 'requested id is never echoed').to.not.include(decoded);
+        expect(message, 'no markup injection').to.not.include('<script>');
+      });
+      cy.title().should('eq', 'OusGroup');
+      expectNoAudioRequests();
+    }
+
+    // Empty parameter is simply the catalog.
+    cy.visit('/ousgroup/?album=');
+    expectCatalog();
+    cy.get('[data-catalog-link]').should('have.length', 2);
+    expectNoAudioRequests();
+
+    // Recovery is a working catalog: links still open albums afterwards.
+    openAlbum('synthetic-a');
+    cy.get('[data-album-title]').should('have.text', 'Album A');
+    expectIdle();
+  });
+
+  it('single album in catalog: no catalog and no back link, direct album view, playback works in that album', () => {
+    cy.then(() => {
+      flags.albums = ['synthetic-a'];
+    });
+    cy.visit('/ousgroup/');
+    expectAlbumReadyNoBack();
+    cy.get('[data-catalog-view]').should('be.hidden');
+    cy.get('[data-catalog-link]').should('have.length', 0);
+    cy.get('[data-album-title]').should('have.text', 'Album A');
+    expectIdle();
+    expectNoAudioRequests();
+
+    cy.get('[data-track-index="0"]').click();
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-a/audio/01.m4a');
+  });
+
+  it('album chrome after opening B: header/cover/tracklist/credits/Media Session describe B, idle at track 01, no B audio fetched by browsing', () => {
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    openAlbum('synthetic-b');
+
+    cy.get('[data-artist]').should('have.text', 'Artist B');
+    cy.get('[data-album-title]').should('have.text', 'Album B');
     cy.get('[data-cover]').should(($img) => {
       expect($img.prop('currentSrc')).to.include('/albums/synthetic-b/artwork/cover.webp');
       expect($img.prop('alt')).to.eq('Cover B alt text');
@@ -475,11 +751,13 @@ describe('multi-album catalog and switching', () => {
       const text = $credits.text();
       expect(text).to.include('Cover B credit person');
       expect(text).to.include('Michal B');
-      expect(text, 'album A credits gone').to.not.include('Anna A');
+      expect(text, 'album A credits absent').to.not.include('Anna A');
     });
-    cy.get('[data-album-select]').should('have.value', 'synthetic-b');
+    expectIdle();
+    expectNoAudioRequests();
+    cy.title().should('eq', 'Artist B – Album B · OusGroup');
 
-    // Media Session follows the switch (where supported): idle state.
+    // Media Session follows the opened album (where supported): idle state.
     cy.window().should((win) => {
       if (!('mediaSession' in win.navigator) || typeof win.MediaMetadata === 'undefined') return;
       const session = win.navigator.mediaSession;
@@ -487,14 +765,14 @@ describe('multi-album catalog and switching', () => {
       expect(session.metadata.title, 'media title').to.eq('B One');
       expect(session.metadata.artist, 'media artist').to.eq('Artist B');
       expect(session.metadata.album, 'media album').to.eq('Album B');
-      expect(session.playbackState, 'media state idle after switch').to.eq('none');
+      expect(session.playbackState, 'media state idle after opening').to.eq('none');
     });
   });
 
-  it('after switching, track click loads the new album URL; pause/resume/seek work there and boundaries stay in-album', () => {
+  it('inside album B after navigation: track click, pause/resume/seek work there and boundaries stay in-album', () => {
     cy.visit('/ousgroup/');
-    expectReady();
-    selectAlbum('synthetic-b');
+    expectCatalog();
+    openAlbum('synthetic-b');
 
     cy.get('[data-track-index="1"]').click();
     expectPlaying('/albums/synthetic-b/audio/02.m4a');
@@ -519,18 +797,23 @@ describe('multi-album catalog and switching', () => {
       expect($audio.prop('currentTime'), 'resume keeps seek position').to.be.gte(0.65);
     });
 
-    // Last track of B: next disabled and a no-op.
+    // Last track of B: next disabled and a no-op (never leaves the album).
     cy.get('[data-next]').should('be.disabled');
     cy.get('[data-next]').click({ force: true });
     cy.get('#audio').should(($audio) => {
       expect($audio.prop('currentSrc'), 'next at boundary does not leave the album').to.include('/albums/synthetic-b/audio/02.m4a');
     });
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      for (const interception of interceptions) {
+        expect(interception.request.url, 'only album B audio ever fetched').to.include('/albums/synthetic-b/audio/');
+      }
+    });
   });
 
-  it('auto progression and ended/replay stay inside the switched-to album', () => {
+  it('auto progression and ended/replay stay inside the opened album', () => {
     cy.visit('/ousgroup/');
-    expectReady();
-    selectAlbum('synthetic-b');
+    expectCatalog();
+    openAlbum('synthetic-b');
 
     cy.get('[data-track-index="0"]').click();
     expectPlaying('/albums/synthetic-b/audio/01.m4a');
@@ -551,26 +834,316 @@ describe('multi-album catalog and switching', () => {
     cy.get('[data-album-title]').should('have.text', 'Album B');
   });
 
-  it('rapid switches end on the final album, idle, with no audio fetched for the intermediate browsing stops', () => {
+  it('playback recovery at 390x844: late-track 404 error, blocked guidance and ended/restart stay fully in the viewport with the transport; retry/replay work on the same file without scrolling to the notice', () => {
+    cy.viewport(390, 844);
+    cy.then(() => {
+      flags.albums = ['synthetic-long-list', 'synthetic-a'];
+      flags.failLongTrack30 = true;
+    });
+    cy.visit('/ousgroup/?album=synthetic-long-list');
+    expectAlbumReady();
+    cy.get('[data-track-index]').should('have.length', 33);
+
+    // The user scrolls deep into the long list and picks track 30, whose
+    // M4A answers 404 (flag above, replyAudio). From here on nothing may
+    // scroll the notice into view: geometry is asserted first, clicks last.
+    cy.get('[data-track-index="29"]').scrollIntoView();
+    cy.get('[data-track-index="29"]').click();
+    cy.get('[data-status-text]').should(($text) => {
+      const message = $text.text().replace(/\s+/g, ' ').trim();
+      expect(message.length, 'playback error message present').to.be.gt(0);
+      expect(message, 'playback error is the actual recoverable file error').to.match(/Nie udało się odtworzyć pliku/);
+    });
+    cy.get('[data-retry]').should('be.visible');
+    cy.get('[data-retry]').should(($retry) => {
+      expect($retry.length, 'exactly one retry button').to.eq(1);
+      expect($retry.text().replace(/\s+/g, ' ').trim(), 'retry button label').to.eq('Spróbuj ponownie');
+    });
+    for (const selector of ['[data-notice]', '[data-status-text]', '[data-retry]', '[data-restart]']) {
+      cy.get(selector).should('have.length', 1);
+    }
+    cy.get('[data-live]').should(($live) => {
+      expect($live.length, 'exactly one live region').to.eq(1);
+      expect($live.text(), 'live region announces the playback error').to.include('Błąd');
+    });
+
+    let scrollAtError = 0;
+    cy.window().should((win) => {
+      scrollAtError = win.scrollY;
+      expect(scrollAtError, 'scrolled deep into the long list before the failure').to.be.gt(400);
+    });
+    // Red on current markup: the notice sits at the document top, ~a
+    // viewport above this scroll position, while the fixed transport is
+    // on screen. Cypress visibility/click would scroll to it and hide this.
+    expectNoticeAndTransportInViewport('track 30 error', 29, '[data-retry]');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'error appearance does not force-scroll away from the track').to.be.closeTo(scrollAtError, 4);
+    });
+    cy.focused().should('have.attr', 'data-track-index', '29');
+
+    // Successful retry on the same canonical file, clicked only after the
+    // in-viewport proof above (no scroll-into-view needed or performed).
+    cy.then(() => {
+      flags.failLongTrack30 = false;
+    });
+    cy.get('[data-retry]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
+    // Pause at once (the synthetic fixture is only ~2 s), then assert.
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-long-list/audio/30.m4a');
+    cy.get('[data-track-index="29"]').should('have.attr', 'aria-current', 'true');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'retry click needs no scrolling').to.be.closeTo(scrollAtError, 4);
+    });
+    cy.get('[data-retry]').should('be.hidden');
+
+    // Blocked-state guidance goes through the same notice: force a
+    // NotAllowedError play() rejection (the held-play pattern above), and
+    // require the guidance with the transport in the viewport, focus kept.
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) return;
+      proto.__blockedPlayOrig = proto.play;
+      proto.play = function blockedPlay() {
+        const failure = new win.Error('blocked by test');
+        failure.name = 'NotAllowedError';
+        return win.Promise.reject(failure);
+      };
+    });
+    cy.get('[data-play-toggle]').click();
+    cy.get('[data-player]').should('have.attr', 'data-status', 'blocked');
+    cy.get('[data-status-text]').should('contain.text', 'zablokowała odtwarzanie');
+    expectNoticeAndTransportInViewport('blocked guidance', 29, null);
+    cy.focused().should(($el) => {
+      expect($el.attr('data-play-toggle'), 'focus stays on the play toggle in blocked state').to.eq('');
+    });
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) {
+        proto.play = proto.__blockedPlayOrig;
+        delete proto.__blockedPlayOrig;
+      }
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
+
+    // End of album: the ended notice and restart action must likewise be
+    // in the viewport with the transport at this scroll position, and
+    // replay must stay inside this album.
+    cy.get('[data-track-index="32"]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/33.m4a');
+    seekNearEnd();
+    cy.get('[data-play-toggle]').should('have.attr', 'aria-label', 'Odtwórz album ponownie');
+    cy.get('[data-status-text]').should('have.text', 'Koniec albumu.');
+    cy.get('[data-restart]').should('be.visible').and('have.length', 1);
+    let scrollAtEnded = 0;
+    cy.window().should((win) => {
+      scrollAtEnded = win.scrollY;
+      expect(scrollAtEnded, 'still scrolled deep in the list at album end').to.be.gt(400);
+    });
+    expectNoticeAndTransportInViewport('album ended', 32, '[data-restart]');
+    cy.get('[data-restart]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/01.m4a');
+    cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
+    cy.get('[data-album-title]').should('have.text', 'Long List Album');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'restart click needs no scrolling').to.be.closeTo(scrollAtEnded, 4);
+    });
+  });
+
+  it('leave during playback: returning home stops and clears audio, Space/pageshow cannot restart it, stale album chrome/Media Session/announcements are gone, volume/mute survive, and both albums reopen fresh', () => {
+    let volumeChecked = false;
+    let audioRequestsAtLeave = -1;
     cy.visit('/ousgroup/');
-    expectReady();
+    expectCatalog();
+    openAlbum('synthetic-a');
+    // Synthetic A has no scoped theme: default palette, nothing leaked in.
+    expectDefaultTheme();
+
+    cy.get('[data-volume-box]').then(($box) => {
+      if ($box.prop('hidden')) return;
+      volumeChecked = true;
+      setVolumeAndMute($box);
+      $box.find('[data-mute]').get(0).click();
+    });
+    cy.get('#audio').should(($audio) => {
+      if (volumeChecked) {
+        expect($audio.prop('volume'), 'volume set before leaving').to.be.closeTo(0.25, 0.01);
+        expect($audio.prop('muted'), 'muted before leaving').to.eq(true);
+      }
+    });
+
+    cy.get('[data-track-index="0"]').click();
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      audioRequestsAtLeave = interceptions.length;
+      expect(audioRequestsAtLeave, 'the played track was fetched').to.be.gte(1);
+    });
+
+    backHome();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('');
+    });
+    cy.get('#audio').should('have.length', 1);
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'playback stopped on return home').to.eq(true);
+      expect($audio.prop('src'), 'src property cleared').to.eq('');
+      expect($audio.attr('src'), 'src attribute removed').to.not.exist;
+      if (volumeChecked) {
+        expect($audio.prop('volume'), 'volume retained in the document').to.be.closeTo(0.25, 0.01);
+        expect($audio.prop('muted'), 'mute retained in the document').to.eq(true);
+      }
+    });
+    cy.title().should('eq', 'OusGroup');
+    // Returning to the catalog resets any album theme to the default.
+    expectDefaultTheme();
+    cy.get('meta[name="description"]').should(($meta) => {
+      expect($meta.attr('content'), 'catalog description carries no stale album').to.not.include('Album A');
+    });
+    cy.get('[data-live]').should(($live) => {
+      const text = $live.text();
+      expect(text, 'no stale track announcement').to.not.include('A One');
+      expect(text, 'no stale album announcement').to.not.include('Album A');
+    });
+    cy.window().should((win) => {
+      if (!('mediaSession' in win.navigator) || typeof win.MediaMetadata === 'undefined') return;
+      const session = win.navigator.mediaSession;
+      expect(session.metadata, 'stale Media Session metadata cleared').to.eq(null);
+      expect(session.playbackState, 'Media Session idle on the catalog').to.eq('none');
+    });
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-a');
+
+    // Global Space outside any control, and a pageshow resync, must not
+    // restart the hidden player or fetch audio again.
+    pressBackgroundSpace();
+    cy.window().then((win) => {
+      win.dispatchEvent(new win.Event('pageshow'));
+    });
+    cy.get('[data-catalog-view]').should('be.visible');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'still silent after Space/pageshow').to.eq(true);
+      expect($audio.prop('src'), 'still no source after Space/pageshow').to.eq('');
+      expect($audio.attr('src'), 'src attribute still removed').to.not.exist;
+    });
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      expect(interceptions.length, 'no new audio requests from Space/pageshow').to.eq(audioRequestsAtLeave);
+    });
+
+    // Opening B now shows only B, fresh idle, with volume/mute preserved,
+    // and B plays normally afterwards.
+    openAlbum('synthetic-b');
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    // Synthetic B (future/unknown theme) after A -> catalog -> B: still the
+    // default palette, no scoped theme from any previous view leaks in.
+    expectDefaultTheme();
+    cy.get('[data-cover]').should(($img) => {
+      expect($img.prop('currentSrc'), 'no stale A cover').to.include('/albums/synthetic-b/artwork/cover.webp');
+    });
+    expectIdle();
+    cy.get('#audio').should(($audio) => {
+      if (volumeChecked) {
+        expect($audio.prop('volume'), 'volume preserved into B').to.be.closeTo(0.25, 0.01);
+        expect($audio.prop('muted'), 'mute preserved into B').to.eq(true);
+      }
+    });
+    cy.get('[data-mute]').should(($mute) => {
+      if (volumeChecked) expect($mute.attr('aria-pressed'), 'mute UI preserved into B').to.eq('true');
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-b/audio/01.m4a');
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-b/audio/01.m4a');
+
+    // Returning to A again is a fresh idle selection that plays normally.
+    backHome();
+    openAlbum('synthetic-a');
+    cy.get('[data-album-title]').should('have.text', 'Album A');
+    expectIdle();
+    cy.get('[data-track-index="0"]').click();
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+  });
+
+  it('late play() completion after leaving: a superseded play promise resolving late cannot restart hidden playback', () => {
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    openAlbum('synthetic-a');
+
+    // Hold delivery of the next play() settlement to the app: the real
+    // element starts, but the promise the player awaits only settles when
+    // the test releases it (after navigation home).
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__heldPlayOrig) return;
+      const orig = proto.play;
+      proto.__heldPlayOrig = orig;
+      proto.__heldPlayDeliveries = [];
+      proto.play = function heldPlay() {
+        const real = orig.call(this);
+        let deliver;
+        const gate = new Promise((resolve) => {
+          deliver = resolve;
+        });
+        proto.__heldPlayDeliveries.push(deliver);
+        return gate.then(() => real);
+      };
+    });
+    cy.get('[data-play-toggle]').click();
+    cy.window().should((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      expect(proto.__heldPlayDeliveries?.length, 'a play() attempt is being held').to.be.gte(1);
+    });
+
+    backHome();
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'leaving pauses despite the pending play()').to.eq(true);
+      expect($audio.prop('src'), 'source cleared despite the pending play()').to.eq('');
+    });
+
+    // Release the late completion (and restore the native play): the
+    // superseded attempt must change nothing on the catalog.
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__heldPlayOrig) {
+        proto.play = proto.__heldPlayOrig;
+        delete proto.__heldPlayOrig;
+      }
+      for (const deliver of proto.__heldPlayDeliveries ?? []) deliver();
+    });
+    cy.get('[data-catalog-view]').should('be.visible');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'late play() completion does not restart playback').to.eq(true);
+      expect($audio.prop('src'), 'late play() completion loads no source').to.eq('');
+      expect($audio.attr('src'), 'src attribute still removed').to.not.exist;
+    });
+    cy.get('[data-notice]').should('be.hidden');
+
+    // Reopening the same album works normally afterwards.
+    openAlbum('synthetic-a');
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+  });
+
+  it('rapid navigation home/albums lands idle on the final album with no audio fetched for intermediate browsing stops', () => {
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    openAlbum('synthetic-a');
 
     cy.get('[data-track-index="0"]').click();
     expectPlaying('/albums/synthetic-a/audio/01.m4a');
     expectProgress();
 
-    selectAlbum('synthetic-b');
-    selectAlbum('synthetic-a');
-    selectAlbum('synthetic-b');
+    backHome();
+    openAlbum('synthetic-b');
+    backHome();
+    openAlbum('synthetic-a');
+    backHome();
+    openAlbum('synthetic-b');
 
     cy.get('[data-album-title]').should('have.text', 'Album B');
-    cy.get('[data-album-select]').should('have.value', 'synthetic-b');
-    cy.get('#audio').should(($audio) => {
-      expect($audio.prop('paused'), 'final switch lands idle/paused').to.eq(true);
-      expect($audio.prop('src'), 'no source loaded by browsing switches').to.eq('');
-      expect($audio.attr('src'), 'src attribute removed').to.not.exist;
-    });
-    cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
+    expectIdle();
     cy.get('@syntheticMedia.all').should((interceptions) => {
       for (const interception of interceptions) {
         expect(interception.request.url, 'only the track actually played (A1) was fetched').to.include('/albums/synthetic-a/audio/');
@@ -583,10 +1156,10 @@ describe('multi-album catalog and switching', () => {
     expectProgress();
   });
 
-  it('a seek preview started in one album is abandoned by switching albums (albumGeneration guard)', () => {
+  it('a seek preview in progress is abandoned when leaving to the catalog, and its stale completion applies nothing on re-entry', () => {
     cy.visit('/ousgroup/');
-    expectReady();
-    selectAlbum('synthetic-b');
+    expectCatalog();
+    openAlbum('synthetic-b');
     cy.get('[data-track-index="0"]').click();
     expectPlaying('/albums/synthetic-b/audio/01.m4a');
     cy.get('#audio').should(($audio) => {
@@ -614,12 +1187,10 @@ describe('multi-album catalog and switching', () => {
     });
     cy.get('[data-elapsed]').should('have.text', '0:01');
 
-    selectAlbum('synthetic-a');
-    cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
-    cy.get('[data-album-title]').should('have.text', 'Album A');
+    backHome();
 
-    // The stale gesture now completes against the new album: it must not
-    // seek, load or play anything there.
+    // The stale gesture now completes against the hidden transport: it
+    // must not seek, load or play anything.
     cy.get('[data-seek]').then(($seek) => {
       const el = $seek.get(0);
       const win = el.ownerDocument.defaultView;
@@ -637,28 +1208,99 @@ describe('multi-album catalog and switching', () => {
       el.dispatchEvent(new win.Event('change', { bubbles: true }));
     });
     cy.get('#audio').should(($audio) => {
-      expect($audio.prop('src'), 'stale gesture loads nothing in album A').to.eq('');
+      expect($audio.prop('src'), 'stale gesture loads nothing').to.eq('');
       expect($audio.attr('src'), 'src attribute still removed').to.not.exist;
-      expect($audio.prop('paused'), 'still idle/paused').to.eq(true);
+      expect($audio.prop('paused'), 'still paused on the catalog').to.eq(true);
       expect($audio.prop('currentTime'), 'stale 1s preview target not applied').to.eq(0);
     });
+
+    // Re-entry is fresh idle; the preview is gone.
+    openAlbum('synthetic-b');
+    expectIdle();
     cy.get('[data-elapsed]').should('have.text', '0:00');
   });
 
-  it('catalog failure: layout hidden, transport disabled, exact notice; retry reloads the catalog and recovers with focus moved to play', () => {
+  it('same-view skip-link anchor and focus moves do not interrupt playback', () => {
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    openAlbum('synthetic-a');
+
+    cy.get('[data-track-index="0"]').click();
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+
+    let playingSrc = '';
+    let timeBefore = 0;
+    cy.get('#audio').should(($audio) => {
+      playingSrc = $audio.prop('currentSrc');
+      timeBefore = $audio.prop('currentTime');
+    });
+
+    // The skip link targets #play-toggle in the same view: focus moves,
+    // hash changes, playback/source/position are untouched.
+    cy.get('.skip-link').then(($link) => {
+      $link.get(0).click();
+    });
+    cy.focused().should('have.id', 'play-toggle');
+    cy.location().should((loc) => {
+      expect(loc.hash).to.eq('#play-toggle');
+      expect(loc.search).to.eq('?album=synthetic-a');
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'anchor navigation keeps playing').to.eq(false);
+      expect($audio.prop('currentSrc'), 'anchor navigation keeps the source').to.eq(playingSrc);
+      expect($audio.prop('currentTime'), 'anchor navigation does not jump position').to.be.gte(timeBefore - 0.35);
+    });
+
+    // Plain focus movement (to next, then blur) also changes nothing.
+    cy.get('[data-next]').focus();
+    cy.window().then((win) => {
+      if (win.document.activeElement) win.document.activeElement.blur();
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'focus move keeps playing').to.eq(false);
+      expect($audio.prop('currentSrc'), 'focus move keeps the source').to.eq(playingSrc);
+    });
+  });
+
+  it('loading: delayed catalog shows the shared loading notice with both views and the transport hidden, then recovers to the catalog', () => {
+    cy.then(() => {
+      flags.delayCatalog = true;
+    });
+    cy.visit('/ousgroup/');
+    // The catalog response is held by the promise gate until released
+    // below, so the loading surface is stable for exactly as long as the
+    // gate is held (no timer window to race).
+    cy.get('[data-notice]').should('be.visible');
+    cy.get('[data-status-text]').then(($text) => {
+      expect($text.text().trim(), 'boot loading text').to.eq('Ładowanie albumów…');
+    });
+    cy.get('[data-catalog-view]').should('be.hidden');
+    cy.get('[data-album-view]').should('be.hidden');
+    cy.get('[data-player]').should('be.hidden');
+    cy.get('[data-retry]').should('be.hidden');
+    expectNoAudioRequests();
+
+    cy.wrap(null).should(() => {
+      expect(releaseDelayedCatalog, 'delayed catalog gate installed').to.be.a('function');
+    });
+    cy.then(() => releaseDelayedCatalog());
+    expectCatalog();
+    cy.get('[data-catalog-link]').should('have.length', 2);
+  });
+
+  it('catalog failure: shared notice visible without the transport, no misleading player; focused retry recovers to the catalog and moves focus to the first cover link', () => {
     cy.then(() => {
       flags.failCatalog = true;
     });
     cy.visit('/ousgroup/');
     cy.get('[data-status-text]').should('have.text', 'Nie udało się wczytać albumów.');
+    cy.get('[data-notice]').should('be.visible');
+    cy.get('[data-catalog-view]').should('be.hidden');
     cy.get('[data-album-view]').should('be.hidden');
-    cy.get('[data-transport-art]').should('be.hidden');
-    cy.get('[data-album-picker]').should('be.hidden');
-    cy.get('[data-player]').should('have.attr', 'data-status', 'error');
+    cy.get('[data-player]').should('be.hidden');
     cy.get('[data-retry]').should('be.visible');
-    for (const selector of ['[data-play-toggle]', '[data-prev]', '[data-next]', '[data-seek]']) {
-      cy.get(selector).should('be.disabled');
-    }
+    expectNoAudioRequests();
 
     cy.get('[data-retry]').focus();
     cy.then(() => {
@@ -666,16 +1308,15 @@ describe('multi-album catalog and switching', () => {
     });
     cy.get('[data-retry]').click();
 
-    cy.get('[data-album-picker]').should('be.visible');
-    cy.get('[data-artist]').should('have.text', 'Artist A');
+    expectCatalog();
+    cy.get('[data-catalog-link]').should('have.length', 2);
     cy.get('[data-notice]').should('be.hidden');
-    cy.get('[data-play-toggle]').should('not.be.disabled');
-    cy.get('[data-transport-art]').should('be.visible');
-    // Focus was inside the notice; hiding it moves focus to play.
-    cy.focused().should('have.id', 'play-toggle');
+    // Focus was inside the notice; hiding it moves focus to the first
+    // catalog link (the useful landing point on the catalog route).
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-a');
   });
 
-  it('album manifest failure: generic notice without the internal album slug, layout hidden; retry recovers all albums', () => {
+  it('album manifest failure: generic notice without the internal album slug, no player; retry recovers the full catalog', () => {
     cy.then(() => {
       flags.failAlbumB = true;
     });
@@ -690,38 +1331,79 @@ describe('multi-album catalog and switching', () => {
     cy.get('[data-live]').should(($el) => {
       expect($el.text(), 'live region must not expose the album slug').to.not.include('synthetic-b');
     });
+    cy.get('[data-catalog-view]').should('be.hidden');
     cy.get('[data-album-view]').should('be.hidden');
-    cy.get('[data-transport-art]').should('be.hidden');
-    cy.get('[data-player]').should('have.attr', 'data-status', 'error');
+    cy.get('[data-player]').should('be.hidden');
     cy.get('[data-retry]').should('be.visible');
-    cy.get('[data-play-toggle]').should('be.disabled');
-    cy.get('@syntheticMedia.all').should('have.length', 0);
+    expectNoAudioRequests();
 
     cy.then(() => {
       flags.failAlbumB = false;
     });
     cy.get('[data-retry]').click();
-    cy.get('[data-album-picker]').should('be.visible');
-    cy.get('[data-album-select] option').should('have.length', 2);
-    expectReady();
-    cy.get('[data-transport-art]').should('be.visible');
+    expectCatalog();
+    cy.get('[data-catalog-link]').should('have.length', 2);
   });
 
-  it('delayed artwork reveal: switching hides the previous cover (empty fallback, transport art hidden) until B artwork loads, then reveals it', () => {
+  it('album manifest failure on a direct album URL: retry recovers that same album (route preserved), not the catalog or first album', () => {
+    cy.then(() => {
+      flags.failAlbumB = true;
+    });
+    cy.visit('/ousgroup/?album=synthetic-b');
+    cy.get('[data-status-text]').should('have.text', 'Nie udało się wczytać albumu.');
+    cy.get('[data-player]').should('be.hidden');
+    cy.get('[data-retry]').should('be.visible');
+
+    cy.then(() => {
+      flags.failAlbumB = false;
+    });
+    cy.get('[data-retry]').click();
+    expectAlbumReady();
+    cy.location().should((loc) => {
+      expect(loc.search).to.eq('?album=synthetic-b');
+    });
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    expectIdle();
+  });
+
+  it('delayed artwork in the catalog: the pending cover hides in place with an empty fallback (no stale cover), the link stays usable, then the image reveals', () => {
     cy.then(() => {
       flags.delayArtworkB = true;
     });
     cy.visit('/ousgroup/');
-    expectReady();
-    cy.get('[data-cover]').should('be.visible');
-    cy.get('[data-transport-art]').should('be.visible');
+    expectCatalog();
+    cy.get(catalogLink('synthetic-a')).should('be.visible');
 
     // The B artwork response is held by the intercept's promise gate until
-    // the test releases it below (no timer); the switch itself is
-    // synchronous, so B's chrome is already in place while the artwork is
-    // still pending, and these assertions are stable for exactly as long
-    // as the gate is held.
-    selectAlbum('synthetic-b');
+    // the test releases it below (no timer); the caption/link chrome is
+    // already in place while the artwork is still pending, and these
+    // assertions are stable for exactly as long as the gate is held.
+    cy.get(catalogLink('synthetic-b')).should(($link) => {
+      expect($link.text().replace(/\s+/g, ' '), 'B caption readable while artwork pending').to.include('Album B');
+      expect($link.attr('href')).to.eq('?album=synthetic-b');
+    });
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover]`).should('be.hidden');
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover-fallback]`).should('be.visible').and('have.text', '');
+
+    cy.wrap(null).should(() => {
+      expect(releaseDelayedArtworkB, 'delayed artwork gate installed').to.be.a('function');
+    });
+    cy.then(() => releaseDelayedArtworkB());
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover]`).should('be.visible');
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover]`).should(($img) => {
+      expect($img.prop('currentSrc'), 'cover currentSrc is album B artwork').to.include(
+        '/albums/synthetic-b/artwork/cover.webp',
+      );
+    });
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover-fallback]`).should('be.hidden');
+  });
+
+  it('delayed artwork on direct album entry: previous/none cover never flashes, chrome is in place, then the cover and transport art reveal together', () => {
+    cy.then(() => {
+      flags.delayArtworkB = true;
+    });
+    cy.visit('/ousgroup/?album=synthetic-b');
+    expectAlbumReady();
     cy.get('[data-album-title]').should('have.text', 'Album B');
     cy.get('[data-artist]').should('have.text', 'Artist B');
     cy.get('[data-track-index="0"]').should('contain.text', 'B One');
@@ -732,8 +1414,6 @@ describe('multi-album catalog and switching', () => {
     });
     cy.get('[data-transport-art]').should('be.hidden');
 
-    // Release the gate deterministically once the held request is
-    // installed, then both images reveal with B's artwork.
     cy.wrap(null).should(() => {
       expect(releaseDelayedArtworkB, 'delayed artwork gate installed').to.be.a('function');
     });
@@ -753,55 +1433,188 @@ describe('multi-album catalog and switching', () => {
     });
   });
 
-  it('artwork failure after switching falls back without flashing the old cover; switching back restores the image', () => {
+  it('artwork failure: the catalog link stays readable and usable with the alt fallback, the album view falls back in place, and returning home keeps the link usable', () => {
     cy.then(() => {
       flags.failArtworkB = true;
     });
     cy.visit('/ousgroup/');
-    expectReady();
-    cy.get('[data-cover]').should('be.visible');
+    expectCatalog();
+    cy.get(catalogLink('synthetic-b')).should(($link) => {
+      expect($link.text().replace(/\s+/g, ' '), 'caption still readable').to.include('Artist B');
+      expect($link.text().replace(/\s+/g, ' '), 'caption still readable').to.include('Album B');
+      expect($link.attr('href')).to.eq('?album=synthetic-b');
+    });
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover-fallback]`)
+      .should('be.visible')
+      .and('have.text', 'Cover B alt text');
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover]`).should(($img) => {
+      expect($img.prop('naturalWidth'), 'cover failed to load').to.eq(0);
+    });
 
-    selectAlbum('synthetic-b');
+    openAlbum('synthetic-b');
     cy.get('[data-cover-fallback]').should('be.visible').and('have.text', 'Cover B alt text');
     cy.get('[data-cover]').should('be.hidden');
     cy.get('[data-transport-art]').should('be.hidden');
     cy.get('[data-album-title]').should('have.text', 'Album B');
 
-    selectAlbum('synthetic-a');
-    cy.get('[data-cover]').should('be.visible');
-    cy.get('[data-cover-fallback]').should('be.hidden');
-    cy.get('[data-transport-art]').should('be.visible');
+    backHome();
+    cy.get(catalogLink('synthetic-b')).should('be.visible').and('contain.text', 'Album B');
+    cy.get(`${catalogLink('synthetic-b')} [data-catalog-cover-fallback]`)
+      .should('be.visible')
+      .and('have.text', 'Cover B alt text');
   });
 
-  it('picker is keyboard-focusable and operable, and fits a 320px viewport without horizontal overflow', () => {
+  it('catalog layout on desktop: covers side by side, uncropped, no horizontal overflow', () => {
+    cy.viewport(1024, 768);
+    cy.visit('/ousgroup/');
+    expectCatalog();
+
+    let rectA;
+    let rectB;
+    cy.get(catalogLink('synthetic-a')).then(($link) => {
+      rectA = $link.get(0).getBoundingClientRect();
+    });
+    cy.get(catalogLink('synthetic-b')).then(($link) => {
+      rectB = $link.get(0).getBoundingClientRect();
+    });
+    cy.wrap(null).should(() => {
+      expect(rectB.left, 'B sits beside A on desktop').to.be.gte(rectA.right - 1);
+      expect(Math.abs(rectB.top - rectA.top), 'covers share the desktop row').to.be.lte(2);
+      expect(rectA.width, 'A cover link has real width').to.be.gt(200);
+    });
+    for (const id of ['synthetic-a', 'synthetic-b']) {
+      cy.get(`${catalogLink(id)} [data-catalog-cover]`).should(($img) => {
+        const el = $img.get(0);
+        const rect = el.getBoundingClientRect();
+        expect(rect.width, `${id}: rendered cover width`).to.be.gt(0);
+        expect(rect.height, `${id}: cover is uncropped (square 128x128 manifest)`).to.be.closeTo(rect.width, 2);
+        expect(el.naturalWidth, `${id}: natural size`).to.eq(128);
+      });
+    }
+    cy.window().should((win) => {
+      expect(win.document.documentElement.scrollWidth, 'no horizontal overflow on desktop').to.be.lte(win.innerWidth + 1);
+    });
+  });
+
+  it('catalog layout at 320px: covers stack, links are comfortable touch targets inside the viewport, keyboard focus lands, no horizontal overflow', () => {
     cy.viewport(320, 568);
     cy.visit('/ousgroup/');
-    cy.get('[data-album-picker]').should('be.visible');
-    cy.get('[data-album-picker] label').should('be.visible').and('have.text', 'Wybierz album');
+    expectCatalog();
 
-    cy.get('[data-album-select]').focus();
-    cy.focused().should(($el) => {
-      expect($el.is('[data-album-select]'), 'select receives keyboard focus').to.eq(true);
+    let rectA;
+    let rectB;
+    cy.get(catalogLink('synthetic-a')).then(($link) => {
+      rectA = $link.get(0).getBoundingClientRect();
     });
-    cy.get('[data-album-select]').then(($select) => {
-      const rect = $select.get(0).getBoundingClientRect();
-      expect(rect.left, 'select left inside viewport').to.be.gte(0);
-      expect(rect.right, 'select right inside viewport').to.be.lte(321);
-      expect(rect.width, 'select has usable width').to.be.gt(0);
+    cy.get(catalogLink('synthetic-b')).then(($link) => {
+      rectB = $link.get(0).getBoundingClientRect();
     });
+    cy.wrap(null).should(() => {
+      expect(rectB.top, 'B stacks below A on narrow screens').to.be.gte(rectA.bottom - 1);
+    });
+    for (const id of ['synthetic-a', 'synthetic-b']) {
+      cy.get(catalogLink(id)).then(($link) => {
+        const rect = $link.get(0).getBoundingClientRect();
+        expect(rect.left, `${id}: inside viewport`).to.be.gte(0);
+        expect(rect.right, `${id}: inside viewport`).to.be.lte(321);
+        expect(rect.height, `${id}: comfortable touch target`).to.be.gte(44);
+      });
+    }
+    cy.get(catalogLink('synthetic-b')).focus();
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-b');
     cy.window().should((win) => {
       expect(win.document.documentElement.scrollWidth, 'no horizontal overflow at 320px').to.be.lte(win.innerWidth + 1);
     });
 
-    // Keyboard-focusable select changed via the native select action.
-    cy.get('[data-album-select]').select('synthetic-b');
-    cy.get('[data-album-title]').should('have.text', 'Album B');
+    openAlbum('synthetic-b');
     cy.window().should((win) => {
-      expect(win.document.documentElement.scrollWidth, 'no horizontal overflow after switch at 320px').to.be.lte(win.innerWidth + 1);
+      expect(win.document.documentElement.scrollWidth, 'no horizontal overflow in album at 320px').to.be.lte(win.innerWidth + 1);
     });
-
     cy.get('[data-play-toggle]').click();
     expectPlaying('/albums/synthetic-b/audio/01.m4a');
     expectProgress();
   });
+
+  it('long catalog text wraps without overflow at 320px and the album still opens and plays', () => {
+    cy.then(() => {
+      flags.albums = ['synthetic-a', 'synthetic-long'];
+    });
+    cy.viewport(320, 568);
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    cy.get(catalogLink('synthetic-long')).should(($link) => {
+      const text = $link.text().replace(/\s+/g, ' ');
+      expect(text, 'long artist in caption').to.include('Artystka z Bardzo Długim Nazwiskiem');
+      expect(text, 'long title in caption').to.include('Album o Bardzo Długim Tytule');
+    });
+    cy.get(catalogLink('synthetic-long')).then(($link) => {
+      const rect = $link.get(0).getBoundingClientRect();
+      expect(rect.left, 'long link inside viewport').to.be.gte(0);
+      expect(rect.right, 'long link inside viewport').to.be.lte(321);
+    });
+    cy.window().should((win) => {
+      expect(win.document.documentElement.scrollWidth, 'no horizontal overflow with long text').to.be.lte(win.innerWidth + 1);
+    });
+
+    openAlbum('synthetic-long');
+    cy.get('[data-album-title]').should(($title) => {
+      expect($title.text(), 'long album title in place').to.include('Album o Bardzo Długim Tytule');
+      const rect = $title.get(0).getBoundingClientRect();
+      expect(rect.right, 'long title inside viewport').to.be.lte(321);
+    });
+    cy.window().should((win) => {
+      expect(win.document.documentElement.scrollWidth, 'no horizontal overflow in long album').to.be.lte(win.innerWidth + 1);
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-long/audio/01.m4a');
+    expectProgress();
+  });
+
+  it('catalog reserves no transport bottom space and returning restores scroll and focus to the originating cover', () => {
+    cy.viewport(390, 720);
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    cy.window().should((win) => {
+      expect(parseFloat(win.getComputedStyle(win.document.body).paddingBottom), 'catalog body bottom padding').to.eq(0);
+    });
+    cy.get(catalogLink('synthetic-b')).scrollIntoView();
+    cy.window().then((win) => {
+      win.__catalogScrollBeforeOpen = win.scrollY;
+      expect(win.scrollY, 'catalog scrolled before opening').to.be.gt(0);
+    });
+    openAlbum('synthetic-b');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'album starts at the top').to.eq(0);
+    });
+    backHome();
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-b');
+    cy.window().should((win) => {
+      expect(Math.abs(win.scrollY - win.__catalogScrollBeforeOpen), 'catalog scroll restored').to.be.lte(2);
+    });
+  });
+
+  it('unknown album URL retry restores focus to the catalog after the failed load recovers', () => {
+    cy.then(() => {
+      flags.failCatalog = true;
+    });
+    cy.visit('/ousgroup/?album=no-such-album');
+    cy.get('[data-retry]').should('be.visible').focus();
+    cy.then(() => {
+      flags.failCatalog = false;
+    });
+    cy.get('[data-retry]').click();
+    expectCatalog();
+    cy.get('[data-notice]').should('be.visible');
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-a');
+  });
 });
+
+// Single-album shortcut has no back link: same album chrome minus it.
+function expectAlbumReadyNoBack() {
+  cy.get('[data-album-view]').should('be.visible');
+  cy.get('[data-catalog-view]').should('be.hidden');
+  cy.get('[data-player]').should('be.visible');
+  cy.get('[data-play-toggle]').should('not.be.disabled');
+  cy.get('[data-back-link]').should('be.hidden');
+  cy.get('[data-album-picker], [data-album-select]').should('not.exist');
+}

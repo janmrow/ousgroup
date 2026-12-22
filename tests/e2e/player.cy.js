@@ -371,10 +371,11 @@ describe('album player Tech – 19:22', () => {
     }).as('media');
     // Isolate this single-album regression suite from the production album
     // count/order: routine imports may append albums to the real catalog,
-    // which would otherwise change boot behaviour (picker, first album).
+    // which would otherwise change boot behaviour (catalog instead of the
+    // direct album shortcut, first album).
     // Pinning the catalog to Tech's 19:22 keeps every assertion below about
-    // the 19-22 player itself; multi-album switching is covered in
-    // multi-album.cy.js and the real catalog in the unit/verify tests.
+    // the 19-22 player itself; catalog/navigation is covered in
+    // multi-album.cy.js and the real catalog in real-catalog.cy.js.
     cy.intercept('GET', '**/catalog.json', {
       statusCode: 200,
       contentType: 'application/json',
@@ -436,9 +437,12 @@ describe('album player Tech – 19:22', () => {
     });
     cy.get('[data-status-text]').should('exist');
     cy.get('[data-player]').should('have.attr', 'data-status', 'idle');
-    // Production catalog has a single album: no picker, no options.
-    cy.get('[data-album-picker]').should('be.hidden');
-    cy.get('[data-album-select] option').should('have.length', 0);
+    // Single-album shortcut: direct album view, no catalog, no back link,
+    // and no picker markup anywhere.
+    cy.get('[data-catalog-view]').should('be.hidden');
+    cy.get('[data-catalog-link]').should('have.length', 0);
+    cy.get('[data-back-link]').should('be.hidden');
+    cy.get('[data-album-picker], [data-album-select]').should('not.exist');
 
     expectControlName('[data-play-toggle]', 'Odtwórz');
     expectControlName('[data-prev]', 'Poprzedni utwór');

@@ -12,7 +12,8 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { sha256File } from '../../tools/catalog.mjs';
+import { sha256File, validateCatalogDocument, validatePublishedAlbumManifest } from '../../tools/catalog.mjs';
+import { verifyAlbumDirectory } from '../../tools/verify-catalog.mjs';
 
 const SITE_ROOT = resolve(fileURLToPath(new URL('../../site', import.meta.url)));
 const ALBUM_DIR = resolve(SITE_ROOT, 'albums', '19-22');
@@ -56,6 +57,27 @@ const EXPECTED_TRACKS = [
 
 function readJson(rel) {
   return JSON.parse(readFileSync(resolve(SITE_ROOT, rel), 'utf8'));
+}
+
+// Independent NWP release identity (finding 3): the real-catalog smoke
+// follows whatever catalog.json lists, so it cannot catch this release
+// silently disappearing or its year drifting. Membership only — never pin
+// the total catalog length, so a third release can still be appended.
+function assertNwpRelease(catalog, album) {
+  assert.deepEqual(validateCatalogDocument(catalog), [], 'catalog.json must stay a valid catalog document');
+  assert.ok(catalog.albums.includes('nwp'), 'catalog.json must keep nwp membership (release must not silently disappear)');
+  assert.deepEqual(validatePublishedAlbumManifest(album), [], 'nwp album.json must stay a valid published manifest');
+  assert.equal(album.id, 'nwp');
+  assert.equal(album.artist, 'Tech');
+  assert.equal(album.title, '(N)asz (W)spólny (P)rojekt');
+  assert.equal(album.releaseDate, '2016', 'nwp releaseDate must stay 2016');
+  assert.equal(album.tracks.length, 33, 'nwp must keep 33 tracks');
+  const bonus = album.tracks[32];
+  assert.equal(bonus.number, 33);
+  assert.equal(bonus.title, 'Mantua');
+  assert.equal(bonus.bonus, true, 'nwp track 33 Mantua must stay flagged bonus');
+  assert.equal(album.artwork.cover.src, 'artwork/cover.webp');
+  assert.equal(album.artwork.back?.src, 'artwork/back.webp', 'nwp must supply back artwork');
 }
 
 // Walk top-level MP4 boxes: [type, offset, size]. Handles the 64-bit
@@ -163,6 +185,38 @@ test('19-22 album.json preserves identity, artwork and all ten tracks (titles/du
   assert.equal(Math.round(sumSeconds / 60), 37, `rounded album minutes from summed durations (${sumSeconds}s)`);
 });
 
+test('independent NWP release regression: catalog membership, identity, year, 33 tracks with Mantua bonus, supplied front/back artwork', () => {
+  const catalog = readJson('catalog.json');
+  const album = readJson('albums/nwp/album.json');
+  assertNwpRelease(catalog, album);
+
+  // File integrity is the existing catalog verifier's job (MP4 boxes/sizes,
+  // WebP dimensions, exact published file set) — reused, not duplicated.
+  const nwpDir = resolve(SITE_ROOT, 'albums', 'nwp');
+  const result = verifyAlbumDirectory(nwpDir, 'nwp');
+  assert.equal(result.manifestValid, true, `nwp manifest must verify: ${result.errors.join('; ')}`);
+  assert.deepEqual(result.errors, [], 'nwp directory must pass existing verify-catalog file-integrity checks');
+  for (const entry of [album.artwork.cover, album.artwork.back]) {
+    assert.ok(statSync(resolve(nwpDir, entry.src)).isFile(), `${entry.src}: supplied artwork file exists`);
+    assert.ok(statSync(resolve(nwpDir, entry.src)).size > 0, `${entry.src}: supplied artwork is non-empty`);
+  }
+
+  // Mutation proofs on in-memory copies only (never the real tree): the
+  // same assertions must reject a silently removed release and a wrong
+  // year, yet still allow a third release to be appended.
+  assert.throws(
+    () => assertNwpRelease({ version: 1, albums: catalog.albums.filter((id) => id !== 'nwp') }, album),
+    /nwp membership/,
+    'silently removing nwp from the catalog must fail',
+  );
+  assert.throws(
+    () => assertNwpRelease(catalog, { ...album, releaseDate: '2015' }),
+    /2016/,
+    'changing the nwp year to 2015 must fail',
+  );
+  assertNwpRelease({ version: 1, albums: [...catalog.albums, 'third-release'] }, album);
+});
+
 test('all ten migrated .m4a files are byte-identical to the pre-migration encodes', () => {
   const files = readdirSync(AUDIO_DIR).sort();
   assert.deepEqual(files, [...EXPECTED_AUDIO].sort(), 'albums/19-22/audio must hold exactly 01.m4a..10.m4a');
@@ -226,17 +280,40 @@ test('album directory contains exactly album.json + audio + artwork (no legacy/m
   assert.deepEqual(readdirSync(ALBUM_DIR).sort(), ['album.json', 'artwork', 'audio']);
 });
 
-test('boot markup carries the dynamic-catalog contract: hidden album view, always-present transport, picker, loading notice', () => {
+test('boot markup carries the dynamic-catalog contract: hidden catalog/album views, hidden transport, shared notice, back link, no picker', () => {
   const html = readFileSync(resolve(SITE_ROOT, 'index.html'), 'utf8');
-  // Album view starts hidden (boot/failure) and is populated by app.js.
+  // Both views start hidden (boot/loading/failure) and are shown by app.js
+  // for the resolved route only; the catalog list is populated from the
+  // validated manifests, so no catalog links are hard-coded in markup.
   assert.match(html, /<main[^>]*data-album-view[^>]*\bhidden\b/, 'album view hidden during boot');
-  // Transport aside is always in DOM with the boot status; only the notice
-  // text is [data-status-text] ([data-status] is the player state).
-  assert.match(html, /<aside[^>]*data-player[^>]*data-status="loading"/, 'transport always present, starts loading');
+  assert.match(html, /data-catalog-view[^>]*\bhidden\b/, 'catalog view hidden during boot');
+  assert.ok(html.includes('data-catalog-list'), 'catalog list container present (links are generated)');
+  // Transport aside is always in DOM (single player implementation) but
+  // starts hidden: it is shown only in the album view, never on the
+  // catalog. Exactly one shared notice subtree exists in boot markup; it
+  // may be relocated between a page slot and a transport slot at runtime
+  // so loading/catalog notices stay usable without the player while
+  // playback errors stay with the transport. Placement itself is owned by
+  // the e2e viewport tests — cardinality here must never duplicate.
+  const transportTag = html.match(/<aside[^>]*data-player[^>]*>/)?.[0] ?? '';
+  assert.ok(transportTag, 'transport aside present in DOM');
+  assert.match(transportTag, /data-status="loading"/, 'transport starts in loading status');
+  assert.match(transportTag, /\bhidden\b/, 'transport starts hidden (album views only)');
+  const countElementsWithAttr = (attr) =>
+    (html.match(new RegExp(`<[^>]*\\b${attr}(?:\\s[^>]*)?>`, 'g')) ?? []).length;
+  for (const attr of ['data-notice', 'data-status-text', 'data-retry', 'data-restart', 'data-live']) {
+    assert.equal(
+      countElementsWithAttr(attr),
+      1,
+      `exactly one boot-markup [${attr}] element (notice may move slots, never duplicate)`,
+    );
+  }
   assert.match(html, /data-status-text>Ładowanie albumów…</, 'initial loading text in notice');
-  assert.match(html, /data-album-picker[^>]*\bhidden\b/, 'picker starts hidden');
-  assert.match(html, /<label[^>]*for="album-select"[^>]*>Wybierz album<\/label>/, 'picker label');
-  assert.match(html, /<select[^>]*id="album-select"[^>]*data-album-select/, 'native album select');
+  // The native picker is replaced by the catalog: no picker markup at all.
+  // The album view carries a real relative back link to the catalog.
+  assert.doesNotMatch(html, /data-album-picker|data-album-select|id="album-select"/, 'picker markup removed');
+  assert.match(html, /data-back-link/, 'back link hook present');
+  assert.match(html, /href="\.\/"[^>]*>Wszystkie albumy<\/a>/, 'back link href="./" with text "Wszystkie albumy"');
   for (const attr of [
     'data-play-toggle',
     'data-prev',
@@ -246,6 +323,9 @@ test('boot markup carries the dynamic-catalog contract: hidden album view, alway
     'data-restart',
     'data-live',
     'data-volume-box',
+    'data-catalog-view',
+    'data-catalog-list',
+    'data-back-link',
     'data-mute',
     'data-volume',
     'data-now-title',
