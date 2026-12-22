@@ -1,5 +1,6 @@
 // tools/verify-audio.mjs pure helpers: AUDIO_SPEC, expectedTags(),
-// readTopLevelAtoms() and verifyFastStart(). Synthetic MP4 boxes only —
+// parseTruePeakOutput(), readTopLevelAtoms(), validateTruePeak() and
+// verifyFastStart(). Synthetic MP4 boxes and ebur128 output text only —
 // no FFmpeg/ffprobe is invoked (the tool may use them only when run
 // explicitly as a CLI, never from npm test), and importing the module
 // must be side-effect free, which this file also proves by importing it.
@@ -15,8 +16,10 @@ import { album } from '../../site/album.js';
 import {
   AUDIO_SPEC,
   expectedTags,
+  parseTruePeakOutput,
   readTopLevelAtoms,
   validateAudioInfo,
+  validateTruePeak,
   verifyFastStart,
 } from '../../tools/verify-audio.mjs';
 
@@ -49,7 +52,7 @@ function fixture(...chunks) {
   return file;
 }
 
-test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A container, 44100 Hz stereo, 240000-280000 b/s, duration tolerance 0.001', () => {
+test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A container, 44100 Hz stereo, 240000-280000 b/s, duration tolerance 0.001, true-peak ceiling -1.0 dBTP', () => {
   assert.equal(AUDIO_SPEC.codec, 'aac');
   assert.equal(AUDIO_SPEC.profile, 'LC');
   assert.equal(AUDIO_SPEC.codecTag, 'mp4a');
@@ -60,6 +63,7 @@ test('AUDIO_SPEC pins the single-format contract: AAC-LC, mp4a in an M4A contain
   assert.equal(AUDIO_SPEC.minBitrate, 240000);
   assert.equal(AUDIO_SPEC.maxBitrate, 280000);
   assert.equal(AUDIO_SPEC.durationTolerance, 0.001);
+  assert.equal(AUDIO_SPEC.maxTruePeakDb, -1.0);
 });
 
 test('expectedTags derives artist/album/track/title from the album manifest, including the bonus-track suffix', () => {
@@ -175,4 +179,92 @@ test('validateAudioInfo accepts a valid probe fixture and reports each contract 
     mutate(info);
     assert.match(validateAudioInfo(info, options).join('; '), pattern, label);
   }
+});
+
+function assertTruePeakDbClose(actual, expected, label) {
+  assert.ok(Number.isFinite(actual), `${label}: expected finite dBTP, got ${actual}`);
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: expected ${expected} dBTP, got ${actual}`);
+}
+
+test('parseTruePeakOutput returns the cumulative maximum linear peak converted to dBTP, tolerating unrelated lines, CRLF/whitespace and scientific notation', () => {
+  const peak = (value) => `lavfi.r128.true_peak=${value}`;
+  const cases = [
+    ['single frame', `${peak(0.1)}\n`, -20],
+    ['leading zero placeholder frame', [peak(0), peak(0.5)].join('\n'), -6.020599913279624],
+    ['maximum is not the final frame', [peak(0.1), peak(0.5), peak(0.25)].join('\n'), -6.020599913279624],
+    ['maximum is the final frame', [peak(0.1), peak(0.25), peak(0.5)].join('\n'), -6.020599913279624],
+    ['unrelated lines, CRLF and whitespace around the value', 'frame:1024\r\nlavfi.r128.loudness=-23.0\r\nlavfi.r128.true_peak= 0.01 \r\nframe:2048\r\nlavfi.r128.true_peak=1e-3\r\n', -40],
+    ['scientific notation', peak('1e-1'), -20],
+    ['scientific notation with uppercase exponent', peak('1E-1'), -20],
+    ['small scientific value', peak('1e-3'), -60],
+    ['unity', peak(1), 0],
+    ['above unity', peak(2), 6.020599913279624],
+    ['ten times unity', peak(10), 20],
+    ['linear value at the -1.0 dBTP ceiling', peak('0.8912509381337456'), -1],
+  ];
+  for (const [label, output, expected] of cases) {
+    assertTruePeakDbClose(parseTruePeakOutput(output), expected, label);
+  }
+});
+
+test('parseTruePeakOutput rejects missing, malformed and non-positive measurements, even alongside a valid frame', () => {
+  const peak = (value) => `lavfi.r128.true_peak=${value}`;
+  const valid = peak(0.5);
+  const cases = [
+    ['empty output', ''],
+    ['whitespace only', '  \n\r\n'],
+    ['unrelated lines only', 'frame:1024\nlavfi.r128.loudness=-23.0\n'],
+    ['empty value', peak('')],
+    ['empty value with whitespace', 'lavfi.r128.true_peak=   \r\n'],
+    ['non-numeric value', peak('abc')],
+    ['trailing garbage after the value', peak('0.5abc')],
+    ['NaN value', peak('NaN')],
+    ['Infinity value', peak('Infinity')],
+    ['negative Infinity value', peak('-Infinity')],
+    ['value overflowing to Infinity', peak('1e309')],
+    ['zero value', peak(0)],
+    ['zero decimal value', peak('0.000000')],
+    ['negative value', peak('-0.5')],
+    ['negative zero value', peak('-0')],
+    ['valid frame then empty value', `${valid}\n${peak('')}\n`],
+    ['valid frame then NaN value', `${valid}\n${peak('NaN')}\n`],
+    ['valid frame then Infinity value', `${valid}\n${peak('Infinity')}\n`],
+    ['valid frame then zero value', `${valid}\n${peak(0)}\n`],
+    ['valid frame then negative value', `${valid}\n${peak('-0.5')}\n`],
+    ['valid frame then non-numeric value', `${valid}\n${peak('abc')}\n`],
+    ['null output', null],
+    ['undefined output', undefined],
+    ['numeric output', 42],
+  ];
+  for (const [label, output] of cases) {
+    assert.throws(() => parseTruePeakOutput(output), Error, label);
+  }
+});
+
+test('validateTruePeak accepts finite peaks at or below the ceiling (exactly -1.0 dBTP by default) and rejects peaks above it', () => {
+  for (const value of [-1.0, -1, -1.000001, -20, -60]) {
+    assert.deepEqual(validateTruePeak(value), [], `${value} dBTP`);
+  }
+  for (const value of [-0.999999, -0.99, -0.3, 0, 4.2]) {
+    const errors = validateTruePeak(value);
+    assert.ok(errors.length > 0, `${value} dBTP should fail the default ceiling`);
+    assert.ok(
+      errors.every((error) => typeof error === 'string' && error.length > 0),
+      `${value} dBTP should produce string errors`,
+    );
+    assert.match(errors.join('; '), /true.?peak|dBTP/i, `${value} dBTP`);
+  }
+  assert.deepEqual(validateTruePeak(-3, -3), []);
+  assert.deepEqual(validateTruePeak(-3.1, -3), []);
+  assert.match(validateTruePeak(-2.9, -3).join('; '), /true.?peak|dBTP/i);
+});
+
+test('validateTruePeak rejects invalid measurements instead of silently passing them', () => {
+  const cases = [NaN, Infinity, -Infinity, null, undefined, '-2', 'peak', true, {}];
+  for (const value of cases) {
+    const errors = validateTruePeak(value);
+    assert.ok(errors.length > 0, `${String(value)} should fail`);
+    assert.match(errors.join('; '), /true.?peak|dBTP/i, String(value));
+  }
+  assert.ok(validateTruePeak().length > 0);
 });

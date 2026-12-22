@@ -21,6 +21,7 @@ export const AUDIO_SPEC = Object.freeze({
   minBitrate: 240000,
   maxBitrate: 280000,
   durationTolerance: 0.001,
+  maxTruePeakDb: -1.0,
 });
 
 export function runAudioTool(command, args) {
@@ -62,6 +63,62 @@ export function decodeAudio(file) {
       '-v', 'error', '-xerror', '-nostdin', '-i', file,
       '-map', '0:a:0', '-f', 'null', '-',
     ]);
+  } catch (error) {
+    throw new Error(`${basename(file)}: ${error.message}`);
+  }
+}
+
+export function parseTruePeakOutput(output) {
+  let maxLinear = 0;
+  let found = false;
+  for (const line of String(output ?? '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('lavfi.r128.true_peak=')) continue;
+    const raw = trimmed.slice('lavfi.r128.true_peak='.length).trim();
+    const linear = Number(raw);
+    if (
+      !/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) ||
+      !Number.isFinite(linear) ||
+      linear < 0 ||
+      (linear === 0 && found)
+    ) {
+      throw new Error(`Invalid true-peak measurement: ${JSON.stringify(raw)}`);
+    }
+    // ebur128 emits a 0.000 placeholder on the first frame before measuring.
+    if (linear === 0) continue;
+    found = true;
+    if (linear > maxLinear) maxLinear = linear;
+  }
+  if (!found) throw new Error('No true-peak measurement found in FFmpeg output');
+  const truePeakDb = 20 * Math.log10(maxLinear);
+  if (!Number.isFinite(truePeakDb)) throw new Error('True-peak measurement is not finite');
+  return truePeakDb;
+}
+
+export function validateTruePeak(truePeakDb, ceilingDb = AUDIO_SPEC.maxTruePeakDb) {
+  if (typeof truePeakDb !== 'number' || !Number.isFinite(truePeakDb)) {
+    return [`true peak measurement is invalid: ${String(truePeakDb)}`];
+  }
+  if (typeof ceilingDb !== 'number' || !Number.isFinite(ceilingDb)) {
+    return [`true peak ceiling is invalid: ${String(ceilingDb)}`];
+  }
+  if (truePeakDb > ceilingDb) {
+    return [`true peak ${truePeakDb.toFixed(3)} dBTP exceeds ${ceilingDb} dBTP ceiling`];
+  }
+  return [];
+}
+
+export function measureDecodedTruePeak(file) {
+  try {
+    return parseTruePeakOutput(
+      runAudioTool('ffmpeg', [
+        '-v', 'error', '-xerror', '-nostdin', '-i', file,
+        '-map', '0:a:0',
+        '-af',
+        'ebur128=peak=true:metadata=1,ametadata=mode=print:key=lavfi.r128.true_peak:file=-',
+        '-f', 'null', '-',
+      ]),
+    );
   } catch (error) {
     throw new Error(`${basename(file)}: ${error.message}`);
   }
@@ -188,9 +245,10 @@ export function validateAudioInfo(info, { track, sourceDuration = track.duration
 }
 
 export function verifyEncodedAudio(file, { track, sourceDuration = track.duration } = {}) {
-  decodeAudio(file);
+  const truePeakDb = measureDecodedTruePeak(file);
   const info = probeAudio(file);
   const errors = validateAudioInfo(info, { track, sourceDuration });
+  errors.push(...validateTruePeak(truePeakDb));
   try {
     verifyFastStart(file);
   } catch (error) {
@@ -206,6 +264,7 @@ export function verifyEncodedAudio(file, { track, sourceDuration = track.duratio
     stream,
     duration: Number(format.duration),
     bitrate: Number(stream.bit_rate ?? format.bit_rate),
+    truePeakDb,
   };
 }
 
@@ -235,7 +294,8 @@ function main() {
       passed += 1;
       console.log(
         `${stem}.m4a: AAC-LC, ${result.stream.sample_rate} Hz, ${result.stream.channels} ch, ` +
-          `${Math.round(result.bitrate / 1000)} kb/s, ${result.duration.toFixed(6)} s, faststart OK`,
+          `${Math.round(result.bitrate / 1000)} kb/s, ${result.duration.toFixed(6)} s, ` +
+          `true peak ${result.truePeakDb.toFixed(3)} dBTP, faststart OK`,
       );
     } catch (error) {
       failures.push(error.message);
