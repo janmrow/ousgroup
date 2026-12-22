@@ -41,12 +41,18 @@ export function runAudioTool(command, args) {
     return execFileSync(command, args, {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      // ebur128 emits a true-peak metadata line per frame; long tracks can
+      // exceed Node's 1 MiB default while staying far below this bounded cap.
+      maxBuffer: 64 * 1024 * 1024,
     }).trim();
   } catch (error) {
     if (error.code === 'ENOENT') {
       throw new Error(
         `${command} not found; install FFmpeg (ffmpeg and ffprobe) to encode or verify audio`,
       );
+    }
+    if (error.code === 'ENOBUFS') {
+      throw new Error(`${command} output exceeded the bounded 64 MiB capture limit`);
     }
     const detail = String(error.stderr ?? '').trim().replace(/\s*\n\s*/g, ' | ') || error.message;
     throw new Error(`${command} failed: ${detail}`);

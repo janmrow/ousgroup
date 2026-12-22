@@ -291,6 +291,7 @@
   },
   "warnings": [
     "Source masters already carry peaks above -1.0 dBTP (strongest on tracks 02 and 10); the uniform gain reduces decoded AAC peaks but does not repair clipping already present in the masters.",
-    "Audible playback, perceptual quality, hardware support and network behavior are not listening-tested by the importer."
+    "Audible playback, perceptual quality, hardware support and network behavior are not listening-tested by the importer.",
+    "Source master SHA-256 checksums are unavailable because the original lossless WAV masters remain outside the repository; delivered audio output checksums are recorded above."
   ]
 }

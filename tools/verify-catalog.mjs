@@ -11,8 +11,14 @@ import {
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
-import { AUDIO_SPEC, validateFileSize } from './audio-policy.mjs';
+import {
+  AUDIO_SPEC,
+  LOSSLESS_SOURCE_CODECS,
+  validateFileSize,
+  validateGainDb,
+} from './audio-policy.mjs';
 import {
   checkPublicationSize,
   isValidAlbumId,
@@ -20,6 +26,7 @@ import {
   resolveContainedFile,
   resolveJsonFile,
   resolveRealDirectory,
+  sha256File,
   validateCatalogDocument,
   validatePublishedAlbumManifest,
 } from './catalog.mjs';
@@ -138,6 +145,213 @@ function walkFiles(root, rel = '') {
     }
   }
   return files;
+}
+
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const LOSSLESS_CODECS = Object.freeze(Object.values(LOSSLESS_SOURCE_CODECS).flat());
+
+const nonEmptyString = (value) => typeof value === 'string' && value.trim().length > 0;
+const finitePositive = (value) => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+export function validateAlbumReport(report, album, albumDir, label = 'report') {
+  const errors = [];
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    return [`${label} must contain a JSON object`];
+  }
+  if (report.albumId !== album.id) errors.push(`${label}.albumId must be ${JSON.stringify(album.id)}`);
+  if (report.title !== album.title) errors.push(`${label}.title must match album.json`);
+  if (report.artist !== album.artist) errors.push(`${label}.artist must match album.json`);
+  if (report.audioStandardVersion !== AUDIO_SPEC.version) {
+    errors.push(`${label}.audioStandardVersion must be ${AUDIO_SPEC.version}`);
+  }
+  const tools = report.toolVersions;
+  if (
+    !tools ||
+    typeof tools !== 'object' ||
+    !nonEmptyString(tools.ffmpeg) ||
+    !nonEmptyString(tools.ffprobe)
+  ) {
+    errors.push(`${label}.toolVersions must record ffmpeg and ffprobe versions`);
+  }
+  const encoding = report.encoding;
+  if (!encoding || typeof encoding !== 'object' || Array.isArray(encoding)) {
+    errors.push(`${label}.encoding must be an object`);
+  } else {
+    if (encoding.codec !== AUDIO_SPEC.codec) errors.push(`${label}.encoding.codec must be "aac"`);
+    if (encoding.profile !== AUDIO_SPEC.profile) errors.push(`${label}.encoding.profile must be "LC"`);
+    if (encoding.container !== 'm4a') errors.push(`${label}.encoding.container must be "m4a"`);
+    if (encoding.codecTag !== AUDIO_SPEC.codecTag) {
+      errors.push(`${label}.encoding.codecTag must be "mp4a"`);
+    }
+    if (encoding.targetBitrateBps !== AUDIO_SPEC.targetBitrate) {
+      errors.push(`${label}.encoding.targetBitrateBps must be ${AUDIO_SPEC.targetBitrate}`);
+    }
+    if (encoding.truePeakCeilingDb !== AUDIO_SPEC.maxTruePeakDb) {
+      errors.push(`${label}.encoding.truePeakCeilingDb must be ${AUDIO_SPEC.maxTruePeakDb}`);
+    }
+    for (const gainError of validateGainDb(encoding.uniformGainDb)) {
+      errors.push(`${label}.encoding.uniformGainDb: ${gainError}`);
+    }
+    if (
+      encoding.gainSearchAttempts !== null &&
+      !(Number.isInteger(encoding.gainSearchAttempts) && encoding.gainSearchAttempts >= 1)
+    ) {
+      errors.push(
+        `${label}.encoding.gainSearchAttempts must be null or a positive integer`,
+      );
+    }
+    if (!nonEmptyString(encoding.processing)) {
+      errors.push(`${label}.encoding.processing must describe the processing policy`);
+    }
+  }
+
+  if (!Array.isArray(report.tracks) || report.tracks.length !== album.tracks.length) {
+    errors.push(`${label}.tracks must list ${album.tracks.length} entries matching album.json`);
+  } else {
+    let durationSum = 0;
+    let bytesSum = 0;
+    report.tracks.forEach((trackReport, index) => {
+      const albumTrack = album.tracks[index];
+      const trackLabel = `${label}.tracks[${index}]`;
+      if (!trackReport || typeof trackReport !== 'object' || Array.isArray(trackReport)) {
+        errors.push(`${trackLabel} must be an object`);
+        return;
+      }
+      if (trackReport.number !== albumTrack.number) {
+        errors.push(`${trackLabel}.number must match album.json track ${albumTrack.number}`);
+      }
+      if (trackReport.title !== albumTrack.title) {
+        errors.push(`${trackLabel}.title must match album.json`);
+      }
+      if (trackReport.src !== albumTrack.src) {
+        errors.push(`${trackLabel}.src must match album.json`);
+      }
+      if (trackReport.verificationPassed !== true) {
+        errors.push(`${trackLabel}.verificationPassed must be true`);
+      }
+      const source = trackReport.source;
+      if (!source || typeof source !== 'object' || Array.isArray(source)) {
+        errors.push(`${trackLabel}.source must record source measurements`);
+      } else {
+        if (!LOSSLESS_CODECS.includes(source.codec)) {
+          errors.push(`${trackLabel}.source.codec must be a lossless WAV PCM or FLAC codec`);
+        }
+        if (!nonEmptyString(source.container)) {
+          errors.push(`${trackLabel}.source.container must be a non-empty string`);
+        }
+        if (!AUDIO_SPEC.sampleRates.includes(source.sampleRateHz)) {
+          errors.push(
+            `${trackLabel}.source.sampleRateHz must be one of ${AUDIO_SPEC.sampleRates.join('/')}`,
+          );
+        }
+        if (source.channels !== AUDIO_SPEC.channels) {
+          errors.push(`${trackLabel}.source.channels must be ${AUDIO_SPEC.channels}`);
+        }
+        if (!finitePositive(source.durationSeconds)) {
+          errors.push(`${trackLabel}.source.durationSeconds must be positive and finite`);
+        } else if (
+          Math.abs(source.durationSeconds - albumTrack.duration) >
+          AUDIO_SPEC.durationTolerance + 1e-9
+        ) {
+          errors.push(`${trackLabel}.source.durationSeconds differs from album.json duration`);
+        }
+        if (typeof source.truePeakDb !== 'number' || !Number.isFinite(source.truePeakDb)) {
+          errors.push(`${trackLabel}.source.truePeakDb must be finite`);
+        }
+        if (source.sha256 !== undefined && !SHA256_PATTERN.test(source.sha256)) {
+          errors.push(`${trackLabel}.source.sha256 must be a 64-char lowercase hex digest`);
+        }
+      }
+      const output = trackReport.output;
+      if (!output || typeof output !== 'object' || Array.isArray(output)) {
+        errors.push(`${trackLabel}.output must record output measurements`);
+      } else {
+        if (!finitePositive(output.durationSeconds)) {
+          errors.push(`${trackLabel}.output.durationSeconds must be positive and finite`);
+        } else if (
+          Math.abs(output.durationSeconds - albumTrack.duration) >
+          AUDIO_SPEC.durationTolerance + 1e-9
+        ) {
+          errors.push(`${trackLabel}.output.durationSeconds differs from album.json duration`);
+        }
+        if (
+          !Number.isFinite(output.bitrateBps) ||
+          output.bitrateBps < AUDIO_SPEC.minBitrate ||
+          output.bitrateBps > AUDIO_SPEC.maxBitrate
+        ) {
+          errors.push(`${trackLabel}.output.bitrateBps must be within the accepted bitrate band`);
+        }
+        if (
+          typeof output.truePeakDb !== 'number' ||
+          !Number.isFinite(output.truePeakDb) ||
+          output.truePeakDb > AUDIO_SPEC.maxTruePeakDb
+        ) {
+          errors.push(`${trackLabel}.output.truePeakDb must be finite and <= ${AUDIO_SPEC.maxTruePeakDb} dBTP`);
+        }
+        if (!Number.isInteger(output.sizeBytes) || output.sizeBytes <= 0) {
+          errors.push(`${trackLabel}.output.sizeBytes must be a positive integer`);
+        }
+        if (!SHA256_PATTERN.test(output.sha256)) {
+          errors.push(`${trackLabel}.output.sha256 must be a 64-char lowercase hex digest`);
+        }
+        if (finitePositive(output.durationSeconds)) durationSum += output.durationSeconds;
+        if (Number.isInteger(output.sizeBytes) && output.sizeBytes > 0) bytesSum += output.sizeBytes;
+        const audioFile = join(albumDir, ...albumTrack.src.split('/'));
+        try {
+          const actualBytes = statSync(audioFile).size;
+          if (output.sizeBytes !== actualBytes) {
+            errors.push(
+              `${trackLabel}.output.sizeBytes (${output.sizeBytes}) does not match published file (${actualBytes})`,
+            );
+          }
+          if (SHA256_PATTERN.test(output.sha256)) {
+            const actualHash = sha256File(audioFile);
+            if (output.sha256 !== actualHash) {
+              errors.push(`${trackLabel}.output.sha256 does not match the published audio file`);
+            }
+          }
+        } catch (error) {
+          errors.push(`${trackLabel}: cannot verify published output file: ${error.message}`);
+        }
+      }
+    });
+    const totals = report.totals;
+    if (!totals || typeof totals !== 'object' || Array.isArray(totals)) {
+      errors.push(`${label}.totals must be an object`);
+    } else {
+      if (totals.trackCount !== album.tracks.length) {
+        errors.push(`${label}.totals.trackCount must be ${album.tracks.length}`);
+      }
+      if (
+        !Number.isFinite(totals.outputDurationSeconds) ||
+        Math.abs(totals.outputDurationSeconds - durationSum) > 0.01
+      ) {
+        errors.push(`${label}.totals.outputDurationSeconds must equal the sum of track durations`);
+      }
+      if (totals.outputBytes !== bytesSum) {
+        errors.push(`${label}.totals.outputBytes must equal the sum of track sizeBytes`);
+      }
+    }
+  }
+
+  if (!isDeepStrictEqual(report.artwork, album.artwork)) {
+    errors.push(`${label}.artwork must match album.json artwork exactly`);
+  }
+  const verification = report.verification;
+  if (
+    !verification ||
+    typeof verification !== 'object' ||
+    verification.passed !== true ||
+    !Array.isArray(verification.checks) ||
+    verification.checks.length === 0 ||
+    !verification.checks.every(nonEmptyString)
+  ) {
+    errors.push(`${label}.verification must record passed=true and non-empty check names`);
+  }
+  if (!Array.isArray(report.warnings) || !report.warnings.every((warning) => typeof warning === 'string')) {
+    errors.push(`${label}.warnings must be an array of strings`);
+  }
+  return errors;
 }
 
 export function verifyAlbumDirectory(albumDir, expectedId) {
@@ -322,22 +536,15 @@ export function verifySiteCatalog(
       const reportPath = join(reportsRoot, `${id}.json`);
       try {
         const report = readJsonFile(reportPath, `reports/${id}.json`);
-        if (!report || typeof report !== 'object' || Array.isArray(report)) {
-          errors.push(`reports/${id}.json must contain a JSON object`);
-          continue;
-        }
-        if (report.albumId !== id) {
-          errors.push(`reports/${id}.json: albumId must be ${JSON.stringify(id)}`);
-        }
-        if (report.audioStandardVersion !== AUDIO_SPEC.version) {
-          errors.push(
-            `reports/${id}.json: audioStandardVersion must be ${AUDIO_SPEC.version}`,
-          );
-        }
         const album = albumManifests.get(id);
-        if (album && (!Array.isArray(report.tracks) || report.tracks.length !== album.tracks.length)) {
+        if (album) {
           errors.push(
-            `reports/${id}.json: tracks must list ${album.tracks.length} entries matching album.json`,
+            ...validateAlbumReport(
+              report,
+              album,
+              join(albumsRoot, id),
+              `reports/${id}.json`,
+            ),
           );
         }
       } catch (error) {

@@ -465,19 +465,21 @@ function updateAlbumDom() {
 
   const cover = album.artwork.cover;
   coverFigure.style.setProperty('--cover-ratio', `${cover.width} / ${cover.height}`);
-  coverImg.hidden = false;
-  coverFallback.hidden = true;
+  coverImg.hidden = true;
   coverImg.width = cover.width;
   coverImg.height = cover.height;
   coverImg.alt = cover.alt;
   coverImg.removeAttribute('src');
   coverImg.removeAttribute('srcset');
   coverImg.removeAttribute('sizes');
+  coverFallback.hidden = false;
+  coverFallback.textContent = '';
   const token = ++coverRequestToken;
   coverImg.onload = () => {
     if (token !== coverRequestToken) return;
     coverImg.hidden = false;
     coverFallback.hidden = true;
+    coverFallback.textContent = '';
   };
   coverImg.onerror = () => {
     if (token !== coverRequestToken) return;
@@ -495,7 +497,7 @@ function updateAlbumDom() {
   }
   coverImg.src = cover.url;
 
-  transportArt.hidden = false;
+  transportArt.hidden = true;
   transportArt.removeAttribute('src');
   const artToken = ++transportArtRequestToken;
   transportArt.onload = () => {

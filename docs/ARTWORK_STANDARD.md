@@ -36,5 +36,6 @@ The existing Tech – 19:22 sRGB WebP cover derivatives (128/320/640/960 px) wer
 migrated without re-encoding; the 960 px derivative is `cover.webp`.
 
 `npm run verify:catalog` verifies referenced WebP files exist, are non-empty and
-match manifest dimensions; true image quality/appearance remains a manual review
-of the imported result.
+match manifest dimensions, and enforces the published cover/back size caps and
+canonical `cover-<width>.webp` variant set; true image quality/appearance remains
+a manual review of the imported result.

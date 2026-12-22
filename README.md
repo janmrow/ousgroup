@@ -21,7 +21,7 @@ site/
     artwork/cover.webp + cover-128/320/640.webp
     audio/01.m4a … 10.m4a
 tools/
-  audio-policy.mjs             # shared audio constants/checks (no FFmpeg)
+  audio-policy.mjs, artwork-policy.mjs  # shared standards/checks (no FFmpeg)
   catalog.mjs                  # metadata contract, path safety, size limits
   verify-catalog.mjs           # npm run verify:catalog (FFmpeg-free)
   verify-audio.mjs             # npm run verify:audio (FFmpeg/ffprobe)
@@ -264,10 +264,11 @@ independent of FFmpeg.
   fixture, correct asset per album, idle-on-switch/no autoplay/no audio while
   browsing, within-album progression, rapid switching, failure/retry and artwork
   fallback).
-- `tests/integration/ffmpeg-import.test.mjs` (via `npm run test:integration`)
+- `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
-  rollback.
+  safety (the fake-tool unit tests cover publication-failure injection and
+  rollback orchestration).
 
 Local test readiness, remote CI and GitHub Pages deployment are separate states.
 Before a hardware-verified release, do a short manual pass on phone and desktop:

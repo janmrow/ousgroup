@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
+import { ARTWORK_SPEC } from './artwork-policy.mjs';
 import { AUDIO_SPEC, pad2 } from './audio-policy.mjs';
 
 export const MANIFEST_VERSION = 1;
@@ -228,6 +229,16 @@ function validatePublishedArtworkEntry(entry, key, isCover, errors) {
     optionalNonEmptyString(entry, 'alt', label, errors);
   }
   validArtworkDimensions(entry, label, errors);
+  if (Number.isInteger(entry.width) && Number.isInteger(entry.height)) {
+    const longest = Math.max(entry.width, entry.height);
+    const maxLongSide =
+      key === 'cover' ? ARTWORK_SPEC.coverMaxLongSide : ARTWORK_SPEC.backMaxLongSide;
+    if (longest > maxLongSide) {
+      errors.push(
+        `${label} must not exceed ${maxLongSide} px on its longest side (got ${longest} px)`,
+      );
+    }
+  }
   optionalNonEmptyString(entry, 'credits', label, errors);
 
   if (!isCover || entry.variants === undefined) return;
@@ -255,6 +266,20 @@ function validatePublishedArtworkEntry(entry, key, isCover, errors) {
         errors.push(`${variantLabel}.src duplicates another artwork asset: ${variant.src}`);
       }
       sources.add(variant.src);
+    }
+    if (
+      Number.isInteger(variant.width) &&
+      !ARTWORK_SPEC.variantWidths.includes(variant.width)
+    ) {
+      errors.push(
+        `${variantLabel}.width must be one of ${ARTWORK_SPEC.variantWidths.join(', ')}`,
+      );
+    }
+    if (Number.isInteger(variant.width)) {
+      const expectedSrc = `artwork/cover-${variant.width}.webp`;
+      if (variant.src !== expectedSrc) {
+        errors.push(`${variantLabel}.src must be "${expectedSrc}"`);
+      }
     }
     if (validArtworkDimensions(variant, variantLabel, errors) && mainLongest > 0) {
       if (Math.max(variant.width, variant.height) >= mainLongest) {

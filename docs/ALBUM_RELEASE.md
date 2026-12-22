@@ -44,14 +44,16 @@ ambiguous mappings are rejected):
 - **Technical report** `reports/<id>.json`: `albumId`, `title`, `artist`,
   `audioStandardVersion`, `toolVersions`, `encoding` (format/bitrate/ceiling/
   uniform gain + attempts), per-track `source`/`output` measurements and SHA-256
-  checksums, `totals`, `artwork`, `verification` and `warnings`.
+  checksums (source checksum when the lossless master is available; output
+  checksum always, verified against the published file by `verify:catalog`),
+  `totals`, `artwork`, `verification` and `warnings`.
 
 ## Change classes
 
 | Change | Path |
 | --- | --- |
 | **Routine album import** | Content-only: source manifest + importer; commit `site/catalog.json`, `site/albums/<id>/` and `reports/<id>.json`. No changes to `site/*.js`, `site/index.html`, `site/styles.css`, app tests or the audio standard. |
-| **Album metadata correction** | Correct supplied/source metadata deliberately. Before publication fix the source manifest and re-import. After publication, a metadata-only correction may edit the published `album.json` (and matching metadata in the report) without re-encoding or altering audio/artwork bytes; run catalog verification/tests. Never change audio/artwork bytes silently. |
+| **Album metadata correction** | Non-tag fields not embedded in audio (`releaseDate`, `description`, `copyright`, `publication`, credits, artwork `alt`/`credits`) may be corrected deliberately in published `album.json` (and matching report `artwork`/metadata where present) without changing audio/artwork bytes; run catalog verification/tests. Corrections to `artist`, album `title`, track `title` or `bonus` change embedded M4A tags: update the source manifest and run `npm run import:album -- <source> --replace` from the lossless masters (regenerates tags, metadata, report and output hashes), then run `verify:audio`. If masters are unavailable, a deliberate tag-rewrite workflow is a separate engineering decision; for migrated `19-22` also update pinned test expectations deliberately. Never change audio/artwork bytes silently. |
 | **Replacement of published media** | Deliberate and documented: requires explicit authorization and `npm run import:album -- <source> --replace`. Without `--replace` any existing album ID, directory or report is rejected before encoding/publication. Replacement preserves catalog position, recomputes audio/gain from the supplied lossless sources and rolls back on failure. Never use replacement as a shortcut for an ID typo or a normal import. |
 | **Audio/artwork standard change** | Separate engineering decision/PR updating `docs/AUDIO_STANDARD.md`, `docs/ARTWORK_STANDARD.md`, `tools/audio-policy.mjs`/`tools/artwork.mjs`, verification, tests and migration/report implications. Never silently change bitrate, format, peak ceiling, sample-rate support, gain bounds, artwork policy or release criteria inside an album release. |
 | **Application/importer/catalog-validator change** | Separate engineering PR with tests and review. A routine album import must not trigger general refactoring, dependency changes or test weakening. |
@@ -171,5 +173,7 @@ One authoritative report per release lives at `reports/<album-id>.json` (outside
 the public site). It records album ID/title/artist, audio standard version, FFmpeg
 /FFprobe versions, encoding metadata/gain attempts, source parameters, per-track
 source/output duration, bitrate, decoded True Peak, byte sizes and SHA-256 of
-source/output files, artwork manifest, verification checks and warnings. It does
-not contain absolute local paths, secrets or unnecessary source metadata.
+output files (plus source master SHA-256 where supplied; the migrated `19-22`
+report omits source checksums because the original masters remain outside the
+repository), artwork manifest, verification checks and warnings. It does not
+contain absolute local paths, secrets or unnecessary source metadata.
