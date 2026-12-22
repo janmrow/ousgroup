@@ -35,7 +35,7 @@ ffmpeg -i input.flac -map 0:a:0 -map_metadata -1 -map_chapters -1 \
 
 Each output was verified with `ffprobe` and a full `ffmpeg` decode: AAC-LC (`profile=LC`,
 `codec_tag_string=mp4a`), MPEG-4/M4A container, 44.1 kHz stereo, one audio stream only,
-matching tags, appropriate average bitrate (260–268 kb/s), duration within 0.0007 s of the
+matching tags, appropriate average bitrate (260–268 kb/s), duration within 0.001 s of the
 source after AAC delay/padding, and a valid fast-start layout (`moov` before `mdat`).
 
 | File | Bytes | Stream bitrate |

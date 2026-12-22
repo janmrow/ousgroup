@@ -20,7 +20,7 @@ import { album } from '../site/album.js';
 const TARGET_BITRATE = 256000;
 const MIN_OUTPUT_BITRATE = 200000;
 const MAX_OUTPUT_BITRATE = 320000;
-const DURATION_TOLERANCE = 0.05;
+const DURATION_TOLERANCE = 0.005;
 
 function main() {
   const [mastersArg, outputArg] = process.argv.slice(2);
@@ -182,6 +182,7 @@ function main() {
       const sourceRate = Number(sourceStream.sample_rate);
       const tags = expectedTags(track);
       const metadata = Object.entries(tags).flatMap(([key, value]) => ['-metadata', `${key}=${value}`]);
+      created.push(output);
       run('ffmpeg', [
         '-v', 'error', '-xerror', '-nostdin', '-n', '-i', input,
         '-map', '0:a:0', '-map_metadata', '-1', '-map_chapters', '-1',
@@ -189,7 +190,6 @@ function main() {
         '-movflags', '+faststart', '-fflags', '+bitexact',
         ...metadata, '-f', 'ipod', output,
       ]);
-      created.push(output);
 
       decodeCheck(output);
       const encoded = probe(output);
