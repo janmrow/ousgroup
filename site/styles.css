@@ -16,6 +16,7 @@
   --error: #ffb4a2;
   --control-border: #93aaa6;
   --transport-height: 156px;
+  --transport-clearance: 156px;
   accent-color: var(--accent);
 }
 
@@ -48,7 +49,7 @@ html[data-album-theme="nwp"] {
 }
 
 html {
-  scroll-padding-bottom: calc(var(--transport-height) + 16px);
+  scroll-padding-bottom: calc(var(--transport-clearance, 156px) + 16px);
   -webkit-text-size-adjust: 100%;
 }
 
@@ -60,7 +61,7 @@ body {
   margin: 0;
   min-height: 100vh;
   min-height: 100svh;
-  padding-bottom: calc(var(--transport-height) + 24px);
+  padding-bottom: calc(var(--transport-clearance, 156px) + 24px);
   background: linear-gradient(180deg, var(--bg) 0%, var(--bg-deep) 100%) fixed;
   color: var(--text);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -296,9 +297,11 @@ button {
   line-height: 1.4;
 }
 
+/* 120px floor keeps short landscape covers usable; max-width bounds it to the column. */
 .cover {
   margin: 1.25rem auto 1.6rem;
-  max-width: min(78vw, 34svh, calc(100svh - var(--transport-height, 156px) - 170px), 320px);
+  width: max(120px, min(78vw, 34svh, calc(100svh - var(--transport-height, 156px) - 170px), 320px));
+  max-width: 100%;
 }
 
 .cover img {
@@ -360,7 +363,7 @@ button {
   text-align: left;
   cursor: pointer;
   transition: background-color 150ms ease-out;
-  scroll-margin-bottom: calc(var(--transport-height) + 16px);
+  scroll-margin-bottom: calc(var(--transport-clearance, 156px) + 16px);
 }
 
 .track-row:hover {
@@ -431,7 +434,7 @@ button {
   color: var(--text);
   cursor: pointer;
   list-style: none;
-  scroll-margin-bottom: calc(var(--transport-height) + 16px);
+  scroll-margin-bottom: calc(var(--transport-clearance, 156px) + 16px);
 }
 
 .credits summary::-webkit-details-marker {
@@ -487,6 +490,12 @@ button {
 
 .app-notice[data-kind="error"] {
   color: var(--error);
+}
+
+.transport .app-notice {
+  margin: 0 0 0.4rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--line);
 }
 
 .notice-text {
@@ -769,6 +778,7 @@ input[type="range"]:focus-visible {
 @media (min-width: 860px) {
   :root {
     --transport-height: 116px;
+    --transport-clearance: 116px;
   }
 
   .page {
@@ -798,7 +808,8 @@ input[type="range"]:focus-visible {
 
   .cover {
     margin: 1.5rem 0 0;
-    max-width: min(34vw, calc(100svh - var(--transport-height, 116px) - 246px), 544px);
+    width: max(120px, min(34vw, calc(100svh - var(--transport-height, 116px) - 246px), 544px));
+    max-width: 100%;
   }
 
   .tracks {
@@ -830,6 +841,12 @@ input[type="range"]:focus-visible {
 
   .transport-title {
     font-size: 0.9375rem;
+  }
+}
+
+@media (min-width: 860px) and (max-height: 32rem) {
+  .album-intro {
+    position: static;
   }
 }
 

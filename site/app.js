@@ -29,6 +29,8 @@ const stateTextEl = document.querySelector('[data-state-text]');
 const transportArt = document.querySelector('[data-transport-art]');
 const transport = document.querySelector('[data-player]');
 const notice = document.querySelector('[data-notice]');
+const noticePageSlot = document.querySelector('[data-notice-slot="page"]');
+const noticeTransportSlot = document.querySelector('[data-notice-slot="transport"]');
 const statusText = document.querySelector('[data-status-text]');
 const retryButton = document.querySelector('[data-retry]');
 const restartButton = document.querySelector('[data-restart]');
@@ -294,16 +296,28 @@ let mediaSessionReady = false;
 let pendingAlbumAnnouncement = null;
 let loadToken = 0;
 let lastTransportHeight = 0;
+let lastTransportClearance = 0;
 let transportHeightFrame = 0;
 let catalogScrollY = null;
 let lastAlbumId = null;
 
 const observeTransportHeight = () => {
   const height = Math.ceil(transport.getBoundingClientRect().height);
-  if (height > 0 && height !== lastTransportHeight) {
+  if (height <= 0) return;
+  if (height !== lastTransportHeight) {
     lastTransportHeight = height;
     document.documentElement.style.setProperty('--transport-height', `${height}px`);
   }
+  if (height > lastTransportClearance) {
+    // Keep the largest needed bottom clearance so dismissing a notice cannot
+    // shrink the scroll range and clamp the current scroll position.
+    lastTransportClearance = height;
+    document.documentElement.style.setProperty('--transport-clearance', `${height}px`);
+  }
+};
+const resetTransportClearance = () => {
+  lastTransportClearance = 0;
+  document.documentElement.style.removeProperty('--transport-clearance');
 };
 const scheduleTransportHeight = () => {
   if (transportHeightFrame) return;
@@ -344,6 +358,11 @@ function setView(nextView) {
   document.documentElement.dataset.view = nextView;
 }
 
+function placeNotice(slot) {
+  const target = slot === 'transport' ? noticeTransportSlot : noticePageSlot;
+  if (notice.parentElement !== target) target.append(notice);
+}
+
 function setNotice(message, { kind = 'info', retry = false, restart = false } = {}) {
   notice.hidden = !message;
   notice.dataset.kind = kind;
@@ -380,6 +399,7 @@ function clearMediaSession() {
 
 function showLoading() {
   setView('loading');
+  placeNotice('page');
   albumView.hidden = true;
   catalogView.hidden = true;
   transport.hidden = true;
@@ -404,6 +424,7 @@ function loadErrorMessage(error) {
 function showLoadError(error) {
   console.warn('OusGroup load failed:', error);
   setView('error');
+  placeNotice('page');
   albumView.hidden = true;
   catalogView.hidden = true;
   transport.hidden = true;
@@ -543,7 +564,8 @@ function updateAlbumDom() {
   if (srcsetEntries.length > 1) {
     coverImg.srcset = srcsetEntries.join(', ');
     coverImg.sizes =
-      '(min-width: 860px) min(34vw, calc(100svh - 362px), 544px), min(78vw, 34svh, calc(100svh - 326px), 320px)';
+      '(min-width: 860px) max(120px, min(34vw, calc(100svh - 362px), 544px)), ' +
+      'min(calc(100vw - 2rem), max(120px, min(78vw, 34svh, calc(100svh - 326px), 320px)))';
   }
   coverImg.src = cover.url;
 
@@ -661,6 +683,20 @@ function announce(state, label) {
   if (message) liveRegion.textContent = message;
 }
 
+// Minimal scroll adjustment only when an in-view selected row is covered by a
+// notice that grew the fixed transport; never jump to the notice or page top.
+function keepCurrentRowClear(previousTransportTop) {
+  if (notice.hidden || notice.parentElement !== noticeTransportSlot || !currentAlbum || !player) return;
+  const row = trackRows[player.getState().selectedIndex]?.button;
+  if (!row) return;
+  const rect = row.getBoundingClientRect();
+  if (rect.top < 0 || rect.top >= previousTransportTop) return;
+  observeTransportHeight();
+  const delta = rect.bottom - (transport.getBoundingClientRect().top - 8);
+  if (delta <= 0) return;
+  window.scrollBy(0, Math.min(delta, rect.top));
+}
+
 function render(state) {
   if (view !== 'album' || !currentAlbum || !player) return;
   const trackCount = currentAlbum.tracks.length;
@@ -669,6 +705,7 @@ function render(state) {
   const active = state.status === 'playing' || state.status === 'loading' || state.status === 'buffering';
   const focusWasInNotice = notice.contains(document.activeElement);
   const nextWasFocused = document.activeElement === nextButton;
+  const previousTransportTop = transport.getBoundingClientRect().top;
   const source = seekSource(state);
   if (preview && (!state.canSeek || preview.source !== source)) {
     preview = null;
@@ -762,6 +799,7 @@ function render(state) {
     restartButton.hidden = true;
   }
 
+  keepCurrentRowClear(previousTransportTop);
   announce(state, label);
   if ((focusWasInNotice && notice.hidden) || (nextWasFocused && nextButton.disabled)) {
     playButton.focus({ preventScroll: true });
@@ -911,6 +949,7 @@ function resetAlbumToHidden() {
 
 function showCatalog({ message = null, focusAlbumId = null, restoreFocus = false } = {}) {
   setView('catalog');
+  placeNotice('page');
   albumView.hidden = true;
   catalogView.hidden = false;
   transport.hidden = true;
@@ -932,8 +971,10 @@ function showExperienceReady() {
   transport.hidden = false;
   skipLink.hidden = false;
   backLink.hidden = albums.length <= 1;
-  observeTransportHeight();
+  placeNotice('transport');
   setNotice('');
+  resetTransportClearance();
+  observeTransportHeight();
   transport.dataset.status = 'idle';
 }
 

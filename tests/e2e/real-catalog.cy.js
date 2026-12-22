@@ -288,4 +288,96 @@ describe('real catalog smoke (unstubbed)', () => {
       }
     }
   });
+
+  it('short landscape viewports keep a meaningful main cover at natural proportions, fully reachable by scrolling above the transport, and resizing back to portrait restores it', () => {
+    // Height-driven .cover max-width previously collapsed here (0px wide
+    // at 1024x360, ~38-51px at 568x320/915x412 in Chromium) while the
+    // 1280x720 and 320x568 checks above stayed green. 120px is a practical
+    // floor: well clear of the collapsed sizes, well under the available
+    // column width; fully-above-transport after scrolling bounds the top
+    // end at these heights without requiring the whole intro above the fold.
+    const MIN_COVER_WIDTH = 120;
+    for (const id of realIds) {
+      const manifest = realManifests[id];
+      const manifestRatio = manifest.artwork.cover.width / manifest.artwork.cover.height;
+
+      const expectCoverReachable = (viewportLabel) => {
+        cy.get('[data-cover]').scrollIntoView();
+        cy.window().should((win) => {
+          const doc = win.document;
+          const img = doc.querySelector('[data-cover]').getBoundingClientRect();
+          const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+          expect(img.width, `${id} ${viewportLabel}: meaningful rendered cover width`).to.be.gte(MIN_COVER_WIDTH);
+          expect(img.width, `${id} ${viewportLabel}: cover bounded by available width`).to.be.lte(
+            win.innerWidth - 16,
+          );
+          expect(img.height, `${id} ${viewportLabel}: cover height`).to.be.gt(0);
+          expect(
+            img.width / img.height,
+            `${id} ${viewportLabel}: rendered aspect matches manifest`,
+          ).to.be.closeTo(manifestRatio, 0.02);
+          expect(img.top, `${id} ${viewportLabel}: full artwork reachable (top)`).to.be.gte(-1);
+          expect(
+            img.bottom,
+            `${id} ${viewportLabel}: full artwork reachable above the transport`,
+          ).to.be.lte(transport.top + 1);
+          expect(doc.documentElement.scrollWidth, `${id} ${viewportLabel}: no horizontal overflow`).to.be.lte(
+            win.innerWidth + 1,
+          );
+        });
+      };
+
+      cy.viewport(568, 320);
+      cy.visit(`/ousgroup/?album=${id}`);
+      cy.get('[data-album-view]').should('be.visible');
+      cy.get('[data-cover]').should('be.visible');
+      cy.get('[data-cover]').should(($img) => {
+        expect($img.prop('complete'), `${id} 568x320: cover complete`).to.eq(true);
+        expect($img.prop('naturalWidth'), `${id} 568x320: cover loaded`).to.be.gt(0);
+      });
+      expectCoverReachable('568x320');
+
+      // Past the intro: first track row and transport controls are
+      // reachable by natural scrolling at this height (touch-sized play).
+      cy.get('[data-track-index="0"]').scrollIntoView();
+      cy.window().should((win) => {
+        const doc = win.document;
+        const row = doc.querySelector('[data-track-index="0"]').getBoundingClientRect();
+        const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+        const play = doc.querySelector('[data-play-toggle]').getBoundingClientRect();
+        expect(row.top, `${id} 568x320: first track reachable (top)`).to.be.gte(-1);
+        expect(row.bottom, `${id} 568x320: first track reachable above transport`).to.be.lte(transport.top + 1);
+        expect(play.width, `${id} 568x320: play toggle touch width`).to.be.gte(40);
+        expect(play.height, `${id} 568x320: play toggle touch height`).to.be.gte(40);
+        expect(play.top, `${id} 568x320: play toggle inside viewport`).to.be.gte(-1);
+        expect(play.bottom, `${id} 568x320: play toggle inside viewport (bottom)`).to.be.lte(win.innerHeight + 1);
+      });
+
+      // Wider short landscape hits the desktop/sticky-intro sizing path.
+      cy.viewport(1024, 360);
+      expectCoverReachable('1024x360');
+
+      // Rotate/resize back to portrait on the same document: the tall
+      // layout's sizing returns (no reload, cover still loaded).
+      cy.viewport(320, 568);
+      cy.get('[data-cover]').should(($img) => {
+        expect($img.prop('complete'), `${id} back at 320x568: cover still complete`).to.eq(true);
+        expect($img.prop('naturalWidth'), `${id} back at 320x568: cover still loaded`).to.be.gt(0);
+      });
+      cy.window().should((win) => {
+        const doc = win.document;
+        const img = doc.querySelector('[data-cover]').getBoundingClientRect();
+        expect(img.width, `${id} back at 320x568: cover width restored`).to.be.gte(MIN_COVER_WIDTH);
+        expect(img.width / img.height, `${id} back at 320x568: aspect restored`).to.be.closeTo(
+          manifestRatio,
+          0.02,
+        );
+        expect(img.left, `${id} back at 320x568: cover inside viewport`).to.be.gte(0);
+        expect(img.right, `${id} back at 320x568: cover inside viewport (right)`).to.be.lte(win.innerWidth + 1);
+        expect(doc.documentElement.scrollWidth, `${id} back at 320x568: no horizontal overflow`).to.be.lte(
+          win.innerWidth + 1,
+        );
+      });
+    }
+  });
 });

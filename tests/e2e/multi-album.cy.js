@@ -13,8 +13,10 @@
 //   <a data-back-link href="./">Wszystkie albumy</a>, hidden when the
 //   catalog holds a single album (direct-album shortcut, no catalog).
 // - Exactly one shared [data-notice] / [data-status-text] / [data-retry] /
-//   [data-restart] / [data-live] lives OUTSIDE the transport so loading and
-//   Polish load errors stay visible/operable on the catalog route too.
+//   [data-restart] / [data-live] exists; it may be relocated between a page
+//   slot and a transport slot so loading and Polish load errors stay
+//   usable on the catalog route while playback errors/ended actions stay
+//   visible with the transport at any scroll position.
 // - [data-player] (transport) and .skip-link are hidden on the catalog and
 //   during boot/load errors; both appear only in the album view. The skip
 //   link keeps href="#play-toggle" in the album view.
@@ -119,11 +121,22 @@ const ALBUM_LONG = syntheticAlbum({
   tracks: [{ title: 'Long One' }],
 });
 
+// 33-track list mirroring the late-track/end geometry of a long release
+// (track 30 failure, track 33 end/replay) on the tiny synthetic fixture.
+const ALBUM_LONG_LIST = syntheticAlbum({
+  id: 'synthetic-long-list',
+  title: 'Long List Album',
+  artist: 'Long Artist',
+  alt: 'Long list cover alt text',
+  tracks: Array.from({ length: 33 }, (_, index) => ({ title: `Long ${index + 1}` })),
+});
+
 const flags = {
   albums: ['synthetic-a', 'synthetic-b'],
   failCatalog: false,
   failAlbumB: false,
   failArtworkB: false,
+  failLongTrack30: false,
   delayCatalog: false,
   delayArtworkB: false,
 };
@@ -144,6 +157,7 @@ function resetFlags() {
   flags.failCatalog = false;
   flags.failAlbumB = false;
   flags.failArtworkB = false;
+  flags.failLongTrack30 = false;
   flags.delayCatalog = false;
   flags.delayArtworkB = false;
   releaseDelayedArtworkB = null;
@@ -155,6 +169,10 @@ function resetFlags() {
 }
 
 function replyAudio(req) {
+  if (flags.failLongTrack30 && req.url.includes('/albums/synthetic-long-list/audio/30.m4a')) {
+    req.reply({ statusCode: 404, headers: { 'cache-control': 'no-store' }, body: 'Not Found' });
+    return;
+  }
   const buffer = audioBuffer();
   const total = buffer.length;
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -287,6 +305,41 @@ function expectNoAudioRequests() {
   cy.get('@syntheticMedia.all').should('have.length', 0);
 }
 
+// Actual viewport geometry, not Cypress `be.visible` (which is satisfied
+// offscreen) and never scrolls anything into view: notice text, the shown
+// notice action (when given), transport and play toggle must all lie fully
+// inside the viewport at the current scroll position, and the current
+// track row must be in the viewport and hit-testable (not covered by the
+// fixed transport/notice). Retries via cy.window().should until the state
+// settles, so callers must first wait for the error/ended text itself.
+function expectNoticeAndTransportInViewport(label, rowIndex, actionSelector) {
+  cy.window().should((win) => {
+    const doc = win.document;
+    const inViewport = (name, el) => {
+      expect(el, `${label}: ${name} exists`).to.exist;
+      const rect = el.getBoundingClientRect();
+      expect(rect.width, `${label}: ${name} width`).to.be.gt(0);
+      expect(rect.height, `${label}: ${name} height`).to.be.gt(0);
+      expect(rect.top, `${label}: ${name} top inside viewport`).to.be.gte(-1);
+      expect(rect.bottom, `${label}: ${name} bottom inside viewport`).to.be.lte(win.innerHeight + 1);
+      expect(rect.left, `${label}: ${name} left inside viewport`).to.be.gte(-1);
+      expect(rect.right, `${label}: ${name} right inside viewport`).to.be.lte(win.innerWidth + 1);
+      return rect;
+    };
+    inViewport('notice', doc.querySelector('[data-notice]'));
+    inViewport('notice text', doc.querySelector('[data-status-text]'));
+    if (actionSelector) inViewport('notice action', doc.querySelector(actionSelector));
+    inViewport('transport', doc.querySelector('[data-player]'));
+    inViewport('play toggle', doc.querySelector('[data-play-toggle]'));
+    const row = doc.querySelector(`[data-track-index="${rowIndex}"]`);
+    const rowRect = inViewport('current track row', row);
+    const centreX = Math.min(Math.max(rowRect.left + rowRect.width / 2, 1), win.innerWidth - 1);
+    const centreY = Math.min(Math.max(rowRect.top + rowRect.height / 2, 1), win.innerHeight - 1);
+    const hit = doc.elementFromPoint(centreX, centreY);
+    expect(row === hit || row.contains(hit), `${label}: current track row is not obscured`).to.eq(true);
+  });
+}
+
 const catalogLink = (id) => `[data-catalog-link][data-album-id="${id}"]`;
 
 // Ordinary activation: native link click, app-level pushState (no reload).
@@ -376,6 +429,9 @@ describe('album catalog and URL navigation', () => {
     cy.intercept('GET', '**/albums/synthetic-long/album.json', (req) => {
       req.reply({ statusCode: 200, contentType: 'application/json', body: ALBUM_LONG });
     }).as('albumLong');
+    cy.intercept('GET', '**/albums/synthetic-long-list/album.json', (req) => {
+      req.reply({ statusCode: 200, contentType: 'application/json', body: ALBUM_LONG_LIST });
+    }).as('albumLongList');
     cy.intercept('GET', '**/albums/synthetic-a/artwork/*.webp', (req) => {
       req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
     }).as('artworkA');
@@ -409,6 +465,9 @@ describe('album catalog and URL navigation', () => {
     cy.intercept('GET', '**/albums/synthetic-long/artwork/*.webp', (req) => {
       req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
     }).as('artworkLong');
+    cy.intercept('GET', '**/albums/synthetic-long-list/artwork/*.webp', (req) => {
+      req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
+    }).as('artworkLongList');
     cy.intercept('GET', '**/albums/synthetic-*/audio/*.m4a', replyAudio).as('syntheticMedia');
   });
 
@@ -773,6 +832,123 @@ describe('album catalog and URL navigation', () => {
     expectPlaying('/albums/synthetic-b/audio/01.m4a');
     cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
     cy.get('[data-album-title]').should('have.text', 'Album B');
+  });
+
+  it('playback recovery at 390x844: late-track 404 error, blocked guidance and ended/restart stay fully in the viewport with the transport; retry/replay work on the same file without scrolling to the notice', () => {
+    cy.viewport(390, 844);
+    cy.then(() => {
+      flags.albums = ['synthetic-long-list', 'synthetic-a'];
+      flags.failLongTrack30 = true;
+    });
+    cy.visit('/ousgroup/?album=synthetic-long-list');
+    expectAlbumReady();
+    cy.get('[data-track-index]').should('have.length', 33);
+
+    // The user scrolls deep into the long list and picks track 30, whose
+    // M4A answers 404 (flag above, replyAudio). From here on nothing may
+    // scroll the notice into view: geometry is asserted first, clicks last.
+    cy.get('[data-track-index="29"]').scrollIntoView();
+    cy.get('[data-track-index="29"]').click();
+    cy.get('[data-status-text]').should(($text) => {
+      const message = $text.text().replace(/\s+/g, ' ').trim();
+      expect(message.length, 'playback error message present').to.be.gt(0);
+      expect(message, 'playback error is the actual recoverable file error').to.match(/Nie udało się odtworzyć pliku/);
+    });
+    cy.get('[data-retry]').should('be.visible');
+    cy.get('[data-retry]').should(($retry) => {
+      expect($retry.length, 'exactly one retry button').to.eq(1);
+      expect($retry.text().replace(/\s+/g, ' ').trim(), 'retry button label').to.eq('Spróbuj ponownie');
+    });
+    for (const selector of ['[data-notice]', '[data-status-text]', '[data-retry]', '[data-restart]']) {
+      cy.get(selector).should('have.length', 1);
+    }
+    cy.get('[data-live]').should(($live) => {
+      expect($live.length, 'exactly one live region').to.eq(1);
+      expect($live.text(), 'live region announces the playback error').to.include('Błąd');
+    });
+
+    let scrollAtError = 0;
+    cy.window().should((win) => {
+      scrollAtError = win.scrollY;
+      expect(scrollAtError, 'scrolled deep into the long list before the failure').to.be.gt(400);
+    });
+    // Red on current markup: the notice sits at the document top, ~a
+    // viewport above this scroll position, while the fixed transport is
+    // on screen. Cypress visibility/click would scroll to it and hide this.
+    expectNoticeAndTransportInViewport('track 30 error', 29, '[data-retry]');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'error appearance does not force-scroll away from the track').to.be.closeTo(scrollAtError, 4);
+    });
+    cy.focused().should('have.attr', 'data-track-index', '29');
+
+    // Successful retry on the same canonical file, clicked only after the
+    // in-viewport proof above (no scroll-into-view needed or performed).
+    cy.then(() => {
+      flags.failLongTrack30 = false;
+    });
+    cy.get('[data-retry]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
+    // Pause at once (the synthetic fixture is only ~2 s), then assert.
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-long-list/audio/30.m4a');
+    cy.get('[data-track-index="29"]').should('have.attr', 'aria-current', 'true');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'retry click needs no scrolling').to.be.closeTo(scrollAtError, 4);
+    });
+    cy.get('[data-retry]').should('be.hidden');
+
+    // Blocked-state guidance goes through the same notice: force a
+    // NotAllowedError play() rejection (the held-play pattern above), and
+    // require the guidance with the transport in the viewport, focus kept.
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) return;
+      proto.__blockedPlayOrig = proto.play;
+      proto.play = function blockedPlay() {
+        const failure = new win.Error('blocked by test');
+        failure.name = 'NotAllowedError';
+        return win.Promise.reject(failure);
+      };
+    });
+    cy.get('[data-play-toggle]').click();
+    cy.get('[data-player]').should('have.attr', 'data-status', 'blocked');
+    cy.get('[data-status-text]').should('contain.text', 'zablokowała odtwarzanie');
+    expectNoticeAndTransportInViewport('blocked guidance', 29, null);
+    cy.focused().should(($el) => {
+      expect($el.attr('data-play-toggle'), 'focus stays on the play toggle in blocked state').to.eq('');
+    });
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) {
+        proto.play = proto.__blockedPlayOrig;
+        delete proto.__blockedPlayOrig;
+      }
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
+
+    // End of album: the ended notice and restart action must likewise be
+    // in the viewport with the transport at this scroll position, and
+    // replay must stay inside this album.
+    cy.get('[data-track-index="32"]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/33.m4a');
+    seekNearEnd();
+    cy.get('[data-play-toggle]').should('have.attr', 'aria-label', 'Odtwórz album ponownie');
+    cy.get('[data-status-text]').should('have.text', 'Koniec albumu.');
+    cy.get('[data-restart]').should('be.visible').and('have.length', 1);
+    let scrollAtEnded = 0;
+    cy.window().should((win) => {
+      scrollAtEnded = win.scrollY;
+      expect(scrollAtEnded, 'still scrolled deep in the list at album end').to.be.gt(400);
+    });
+    expectNoticeAndTransportInViewport('album ended', 32, '[data-restart]');
+    cy.get('[data-restart]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/01.m4a');
+    cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
+    cy.get('[data-album-title]').should('have.text', 'Long List Album');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'restart click needs no scrolling').to.be.closeTo(scrollAtEnded, 4);
+    });
   });
 
   it('leave during playback: returning home stops and clears audio, Space/pageshow cannot restart it, stale album chrome/Media Session/announcements are gone, volume/mute survive, and both albums reopen fresh', () => {
