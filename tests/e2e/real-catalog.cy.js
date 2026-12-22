@@ -133,6 +133,10 @@ describe('real catalog smoke (unstubbed)', () => {
         if (manifest.releaseDate) {
           expect(text, `${id}: year caption`).to.include(manifest.releaseDate.slice(0, 4));
         }
+        expect(
+          el.querySelector('.catalog-year')?.textContent,
+          `${id}: year caption is explicit (year or neutral dash)`,
+        ).to.eq(manifest.releaseDate ? manifest.releaseDate.slice(0, 4) : '—');
       });
     });
 
@@ -245,6 +249,43 @@ describe('real catalog smoke (unstubbed)', () => {
         expect($audio.prop('paused'), `${id}: silent back on the catalog`).to.eq(true);
         expect($audio.prop('src'), `${id}: source cleared on the catalog`).to.eq('');
       });
+    }
+  });
+
+  it('keeps complete real album covers above the transport with manifest proportions on desktop and 320px phone', () => {
+    for (const viewport of [
+      { width: 1280, height: 720 },
+      { width: 320, height: 568 },
+    ]) {
+      cy.viewport(viewport.width, viewport.height);
+      for (const id of realIds) {
+        const manifest = realManifests[id];
+        cy.visit(`/ousgroup/?album=${id}`);
+        cy.get('[data-album-view]').should('be.visible');
+        cy.get('[data-cover]').should('be.visible');
+        cy.get('[data-cover]').should(($img) => {
+          expect($img.prop('complete'), `${id}: cover complete`).to.eq(true);
+          expect($img.prop('naturalWidth'), `${id}: cover loaded`).to.be.gt(0);
+        });
+        cy.window().should((win) => {
+          const img = win.document.querySelector('[data-cover]').getBoundingClientRect();
+          const figure = win.document.querySelector('[data-cover-figure]').getBoundingClientRect();
+          const transport = win.document.querySelector('[data-player]').getBoundingClientRect();
+          expect(
+            transport.top - figure.bottom,
+            `${id} at ${viewport.width}x${viewport.height}: complete cover clears transport`,
+          ).to.be.gte(8);
+          const manifestRatio = manifest.artwork.cover.width / manifest.artwork.cover.height;
+          expect(
+            img.width / img.height,
+            `${id} at ${viewport.width}x${viewport.height}: rendered aspect matches manifest`,
+          ).to.be.closeTo(manifestRatio, 0.02);
+        });
+        cy.get('#audio').should(($audio) => {
+          expect($audio.prop('paused'), `${id}: idle on direct entry`).to.eq(true);
+          expect($audio.prop('src'), `${id}: no audio source on direct entry`).to.eq('');
+        });
+      }
     }
   });
 });

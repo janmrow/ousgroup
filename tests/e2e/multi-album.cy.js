@@ -435,6 +435,12 @@ describe('album catalog and URL navigation', () => {
       expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B caption').to.include('Artist B');
       expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B caption').to.include('Album B');
       expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B has no releaseDate, so no year').to.not.match(/·\s*\d{4}/);
+      // Accessible name keeps artist and title separated (no glued spans)
+      // and the missing-date branch shows the neutral Polish-friendly dash.
+      expect($links.get(0).textContent.replace(/\s+/g, ' '), 'A accessible caption').to.include('Artist A – Album A');
+      expect($links.get(1).textContent.replace(/\s+/g, ' '), 'B accessible caption').to.include('Artist B – Album B');
+      expect($links.get(0).querySelector('.catalog-year').textContent, 'A year caption').to.eq('2020');
+      expect($links.get(1).querySelector('.catalog-year').textContent, 'B neutral year dash').to.eq('—');
     });
 
     // One native link per release covering artwork + caption, with the
@@ -1386,6 +1392,44 @@ describe('album catalog and URL navigation', () => {
     cy.get('[data-play-toggle]').click();
     expectPlaying('/albums/synthetic-long/audio/01.m4a');
     expectProgress();
+  });
+
+  it('catalog reserves no transport bottom space and returning restores scroll and focus to the originating cover', () => {
+    cy.viewport(390, 720);
+    cy.visit('/ousgroup/');
+    expectCatalog();
+    cy.window().should((win) => {
+      expect(parseFloat(win.getComputedStyle(win.document.body).paddingBottom), 'catalog body bottom padding').to.eq(0);
+    });
+    cy.get(catalogLink('synthetic-b')).scrollIntoView();
+    cy.window().then((win) => {
+      win.__catalogScrollBeforeOpen = win.scrollY;
+      expect(win.scrollY, 'catalog scrolled before opening').to.be.gt(0);
+    });
+    openAlbum('synthetic-b');
+    cy.window().should((win) => {
+      expect(win.scrollY, 'album starts at the top').to.eq(0);
+    });
+    backHome();
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-b');
+    cy.window().should((win) => {
+      expect(Math.abs(win.scrollY - win.__catalogScrollBeforeOpen), 'catalog scroll restored').to.be.lte(2);
+    });
+  });
+
+  it('unknown album URL retry restores focus to the catalog after the failed load recovers', () => {
+    cy.then(() => {
+      flags.failCatalog = true;
+    });
+    cy.visit('/ousgroup/?album=no-such-album');
+    cy.get('[data-retry]').should('be.visible').focus();
+    cy.then(() => {
+      flags.failCatalog = false;
+    });
+    cy.get('[data-retry]').click();
+    expectCatalog();
+    cy.get('[data-notice]').should('be.visible');
+    cy.focused().should('have.attr', 'data-album-id', 'synthetic-a');
   });
 });
 
