@@ -106,13 +106,16 @@ test('server serves catalog.json and album.json as application/json with the exa
     const catalog = await fetch(`${server.origin}/ousgroup/catalog.json`);
     assert.equal(catalog.status, 200);
     assert.equal(catalog.headers.get('content-type'), 'application/json; charset=utf-8');
-    // Membership/consistency only: routine imports may append further albums.
-    const catalogBody = JSON.parse(await catalog.text());
+    // Exact bytes served must equal the published catalog.json on disk;
+    // membership assertions stay album-count independent (routine imports
+    // may append further albums).
+    const catalogBuffer = Buffer.from(await catalog.arrayBuffer());
+    assert.ok(catalogBuffer.equals(catalogBytes), 'served catalog.json bytes equal the published file');
+    const catalogBody = JSON.parse(catalogBuffer.toString('utf8'));
     assert.equal(catalogBody.version, 1);
     assert.ok(Array.isArray(catalogBody.albums) && catalogBody.albums.length > 0, 'catalog albums non-empty');
     assert.ok(catalogBody.albums.includes('19-22'), 'catalog still lists 19-22');
     assert.equal(new Set(catalogBody.albums).size, catalogBody.albums.length, 'catalog album ids unique');
-    assert.ok(catalogBytes.length > 0);
 
     const manifest = await fetch(`${server.origin}/ousgroup/albums/19-22/album.json`);
     assert.equal(manifest.status, 200);

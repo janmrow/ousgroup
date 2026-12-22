@@ -106,6 +106,14 @@ const flags = {
   delayArtworkB: false,
 };
 
+// Deterministic gate for the delayed-artwork test: while held, B artwork
+// requests return a promise that only the test's release resolves. The
+// release drains every held request and lets later requests through
+// immediately, so the test never depends on a timer.
+let releaseDelayedArtworkB = null;
+let delayedArtworkBReleased = false;
+const pendingDelayedArtworkB = [];
+
 function resetFlags() {
   flags.albums = ['synthetic-a', 'synthetic-b'];
   flags.failCatalog = false;
@@ -113,6 +121,9 @@ function resetFlags() {
   flags.failArtworkB = false;
   flags.delayCatalog = false;
   flags.delayArtworkB = false;
+  releaseDelayedArtworkB = null;
+  delayedArtworkBReleased = false;
+  pendingDelayedArtworkB.length = 0;
 }
 
 function replyAudio(req) {
@@ -263,15 +274,22 @@ describe('multi-album catalog and switching', () => {
       }
       const respond = () =>
         req.reply({ statusCode: 200, contentType: 'image/webp', body: arrayBufferOf(coverBuffer()) });
-      if (flags.delayArtworkB) {
+      if (flags.delayArtworkB && !delayedArtworkBReleased) {
         // Held response (returned promise keeps Cypress waiting on the
-        // reply): lets the test observe the pending-artwork surface.
-        return new Promise((resolveDelay) =>
-          setTimeout(() => {
+        // reply until the test releases the gate): lets the test observe
+        // the pending-artwork surface deterministically, with no timer.
+        return new Promise((resolveHeld) => {
+          pendingDelayedArtworkB.push(() => {
             respond();
-            resolveDelay();
-          }, 2000),
-        );
+            resolveHeld();
+          });
+          releaseDelayedArtworkB = () => {
+            delayedArtworkBReleased = true;
+            const releases = pendingDelayedArtworkB.splice(0, pendingDelayedArtworkB.length);
+            releaseDelayedArtworkB = null;
+            for (const release of releases) release();
+          };
+        });
       }
       respond();
       return undefined;
@@ -678,10 +696,11 @@ describe('multi-album catalog and switching', () => {
     cy.get('[data-cover]').should('be.visible');
     cy.get('[data-transport-art]').should('be.visible');
 
-    // The B artwork response is held for ~2s by the intercept; the switch
-    // itself is synchronous, so B's chrome is already in place while the
-    // artwork is still pending. These assertions run well inside the delay
-    // window (Cypress retries would otherwise observe the loaded state).
+    // The B artwork response is held by the intercept's promise gate until
+    // the test releases it below (no timer); the switch itself is
+    // synchronous, so B's chrome is already in place while the artwork is
+    // still pending, and these assertions are stable for exactly as long
+    // as the gate is held.
     selectAlbum('synthetic-b');
     cy.get('[data-album-title]').should('have.text', 'Album B');
     cy.get('[data-artist]').should('have.text', 'Artist B');
@@ -693,7 +712,12 @@ describe('multi-album catalog and switching', () => {
     });
     cy.get('[data-transport-art]').should('be.hidden');
 
-    // Once the held response completes, both images reveal with B's artwork.
+    // Release the gate deterministically once the held request is
+    // installed, then both images reveal with B's artwork.
+    cy.wrap(null).should(() => {
+      expect(releaseDelayedArtworkB, 'delayed artwork gate installed').to.be.a('function');
+    });
+    cy.then(() => releaseDelayedArtworkB());
     cy.get('[data-cover]').should('be.visible');
     cy.get('[data-cover]').should(($img) => {
       expect($img.prop('currentSrc'), 'cover currentSrc is album B artwork').to.include(

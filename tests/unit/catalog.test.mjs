@@ -348,6 +348,11 @@ test('validateAlbumReport enforces the full report contract (placeholder, wrong 
     ['track verificationPassed false', (r) => { r.tracks[0].verificationPassed = false; }, /verificationPassed must be true/],
     ['source mono', (r) => { r.tracks[0].source.channels = 1; }, /source\.channels must be 2/],
     ['source bad sha256', (r) => { r.tracks[0].source.sha256 = 'nope'; }, /source\.sha256 must be a 64-char/],
+    ['wrong bitrateRangeBps', (r) => { r.encoding.bitrateRangeBps = [240000, 281000]; }, /bitrateRangeBps must be \[240000, 280000\]/],
+    ['fastStart false', (r) => { r.encoding.fastStart = false; }, /fastStart must be true/],
+    ['missing metadataTags', (r) => { delete r.encoding.metadataTags; }, /metadataTags must list artist, album, track, title/],
+    ['extra metadataTags', (r) => { r.encoding.metadataTags = [...r.encoding.metadataTags, 'extra']; }, /metadataTags must list artist, album, track, title/],
+    ['source container mismatched to codec', (r) => { r.tracks[0].source.container = 'flac'; }, /source\.container must be "wav" for pcm_s16le/],
   ];
   for (const [label, mutate, pattern] of mutations) {
     const report = clone(valid);
@@ -393,4 +398,104 @@ test('verifySiteCatalog rejects a temp album whose cover WebP matches oversized 
 
   const result = verifySiteCatalog(siteRoot, { reportsDir, checkReports: false });
   assert.match(result.errors.join('\n'), /must not exceed 1200 px on its longest side \(got 1201 px\)/);
+});
+
+test('validateAlbumReport rejects a traversal track src without reading the outside sentinel file', () => {
+  const root = tempDir('report-traversal');
+  const { reportsDir, albumDir, manifest } = writeMinimalSite(root);
+  const valid = JSON.parse(readFileSync(join(reportsDir, 'existing-1.json'), 'utf8'));
+
+  // Sentinel OUTSIDE the album dir, reached from it via ../../sentinel.m4a,
+  // with bytes that differ from the published track (3 s padding). A
+  // validator that followed the traversal would stat/hash the sentinel,
+  // find the report output below matching it exactly, and report no error.
+  const sentinelPath = join(root, 'site', 'sentinel.m4a');
+  const sentinelBytes = makeMp4Bytes(3);
+  writeFileSync(sentinelPath, sentinelBytes);
+
+  const traversalSrc = '../../sentinel.m4a';
+  const badAlbum = clone(manifest);
+  badAlbum.tracks[0].src = traversalSrc;
+  const report = clone(valid);
+  report.tracks[0].src = traversalSrc;
+  report.tracks[0].output.sizeBytes = sentinelBytes.length;
+  report.tracks[0].output.sha256 = sha256File(sentinelPath);
+  report.totals.outputBytes = sentinelBytes.length;
+
+  const errors = validateAlbumReport(report, badAlbum, albumDir, 'reports/existing-1.json');
+  assert.match(errors.join('; '), /tracks\[0\]: album track src is not a safe relative path/);
+  assert.doesNotMatch(
+    errors.join('; '),
+    /does not match published file|does not match the published audio file/,
+    'the sentinel must not be stat/hash-checked as the published output',
+  );
+});
+
+test('validateAlbumReport guards invalid album/tracks without throwing', () => {
+  const root = tempDir('report-invalid-album');
+  const { reportsDir, albumDir, manifest } = writeMinimalSite(root);
+  const valid = JSON.parse(readFileSync(join(reportsDir, 'existing-1.json'), 'utf8'));
+
+  const cases = [
+    [null, /album metadata is invalid/],
+    [[], /album metadata is invalid/],
+    [{ ...clone(manifest), tracks: undefined }, /album tracks are invalid/],
+    [{ ...clone(manifest), tracks: {} }, /album tracks are invalid/],
+    [{ ...clone(manifest), tracks: [null] }, /album manifest track 1 is invalid/],
+  ];
+  for (const [badAlbum, pattern] of cases) {
+    let errors;
+    assert.doesNotThrow(() => {
+      errors = validateAlbumReport(clone(valid), badAlbum, albumDir, 'reports/existing-1.json');
+    });
+    assert.match(errors.join('; '), pattern, JSON.stringify(badAlbum?.tracks ?? badAlbum));
+  }
+});
+
+test('verifySiteCatalog reports errors without throwing for traversal track src and invalid tracks', () => {
+  // Traversal track src in album.json, with a report crafted to match the
+  // outside sentinel's size/hash: path errors, no crash, no sentinel read
+  // as published audio.
+  {
+    const root = tempDir('site-traversal');
+    const { siteRoot, reportsDir, albumDir, manifest } = writeMinimalSite(root);
+    const sentinelPath = join(siteRoot, 'sentinel.m4a');
+    const sentinelBytes = makeMp4Bytes(3);
+    writeFileSync(sentinelPath, sentinelBytes);
+    const badAlbum = clone(manifest);
+    badAlbum.tracks[0].src = '../../sentinel.m4a';
+    writeFileSync(join(albumDir, 'album.json'), `${JSON.stringify(badAlbum, null, 2)}\n`);
+    const report = JSON.parse(readFileSync(join(reportsDir, 'existing-1.json'), 'utf8'));
+    report.tracks[0].src = '../../sentinel.m4a';
+    report.tracks[0].output.sizeBytes = sentinelBytes.length;
+    report.tracks[0].output.sha256 = sha256File(sentinelPath);
+    report.totals.outputBytes = sentinelBytes.length;
+    writeFileSync(join(reportsDir, 'existing-1.json'), `${JSON.stringify(report, null, 2)}\n`);
+
+    let result;
+    assert.doesNotThrow(() => {
+      result = verifySiteCatalog(siteRoot, { reportsDir });
+    });
+    assert.ok(result.errors.length > 0, 'traversal album must produce errors');
+    assert.match(result.errors.join('\n'), /tracks\[0\]\.src/);
+  }
+
+  // Missing / non-array tracks in album.json.
+  for (const mutate of [
+    (m) => { delete m.tracks; },
+    (m) => { m.tracks = {}; },
+  ]) {
+    const root = tempDir('site-invalid-tracks');
+    const { siteRoot, reportsDir, albumDir, manifest } = writeMinimalSite(root);
+    const badAlbum = clone(manifest);
+    mutate(badAlbum);
+    writeFileSync(join(albumDir, 'album.json'), `${JSON.stringify(badAlbum, null, 2)}\n`);
+
+    let result;
+    assert.doesNotThrow(() => {
+      result = verifySiteCatalog(siteRoot, { reportsDir });
+    });
+    assert.ok(result.errors.length > 0, 'invalid tracks must produce errors');
+    assert.match(result.errors.join('\n'), /tracks/);
+  }
 });
