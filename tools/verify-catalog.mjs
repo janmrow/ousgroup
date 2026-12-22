@@ -213,29 +213,28 @@ export function validateAlbumReport(report, album, albumDir, label = 'report') {
         );
       }
     }
-    const hasNewBitratePolicy =
-      encoding.maxMeasuredBitrateBps !== undefined ||
+    const hasNewMaxBitrate = encoding.maxMeasuredBitrateBps !== undefined;
+    const hasNewLowBitrateThreshold =
       encoding.lowBitrateWarningThresholdBps !== undefined;
-    if (encoding.maxMeasuredBitrateBps !== undefined) {
-      if (encoding.maxMeasuredBitrateBps !== AUDIO_SPEC.maxMeasuredBitrate) {
-        errors.push(
-          `${label}.encoding.maxMeasuredBitrateBps must be ${AUDIO_SPEC.maxMeasuredBitrate}`,
-        );
-      }
-    }
-    if (encoding.lowBitrateWarningThresholdBps !== undefined) {
-      if (
-        encoding.lowBitrateWarningThresholdBps !==
-        AUDIO_SPEC.lowBitrateWarningThreshold
-      ) {
-        errors.push(
-          `${label}.encoding.lowBitrateWarningThresholdBps must be ${AUDIO_SPEC.lowBitrateWarningThreshold}`,
-        );
-      }
-    }
-    if (!hasLegacyBitrateRange && !hasNewBitratePolicy) {
+    if (hasNewMaxBitrate && encoding.maxMeasuredBitrateBps !== AUDIO_SPEC.maxMeasuredBitrate) {
       errors.push(
-        `${label}.encoding must record maxMeasuredBitrateBps and lowBitrateWarningThresholdBps (or the legacy bitrateRangeBps field)`,
+        `${label}.encoding.maxMeasuredBitrateBps must be ${AUDIO_SPEC.maxMeasuredBitrate}`,
+      );
+    }
+    if (
+      hasNewLowBitrateThreshold &&
+      encoding.lowBitrateWarningThresholdBps !== AUDIO_SPEC.lowBitrateWarningThreshold
+    ) {
+      errors.push(
+        `${label}.encoding.lowBitrateWarningThresholdBps must be ${AUDIO_SPEC.lowBitrateWarningThreshold}`,
+      );
+    }
+    if (
+      !hasLegacyBitrateRange &&
+      (!hasNewMaxBitrate || !hasNewLowBitrateThreshold)
+    ) {
+      errors.push(
+        `${label}.encoding must record both maxMeasuredBitrateBps and lowBitrateWarningThresholdBps when legacy bitrateRangeBps is absent`,
       );
     }
     if (encoding.truePeakCeilingDb !== AUDIO_SPEC.maxTruePeakDb) {

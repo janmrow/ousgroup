@@ -351,6 +351,8 @@ test('validateAlbumReport enforces the full report contract (placeholder, wrong 
     ['wrong maxMeasuredBitrateBps', (r) => { r.encoding.maxMeasuredBitrateBps = 281000; }, /maxMeasuredBitrateBps/],
     ['wrong lowBitrateWarningThresholdBps', (r) => { r.encoding.lowBitrateWarningThresholdBps = 239000; }, /lowBitrateWarningThresholdBps/],
     ['no bitrate policy representation', (r) => { delete r.encoding.maxMeasuredBitrateBps; delete r.encoding.lowBitrateWarningThresholdBps; }, /maxMeasuredBitrateBps|bitrateRangeBps/],
+    ['missing maxMeasuredBitrateBps only', (r) => { delete r.encoding.maxMeasuredBitrateBps; }, /maxMeasuredBitrateBps/],
+    ['missing lowBitrateWarningThresholdBps only', (r) => { delete r.encoding.lowBitrateWarningThresholdBps; }, /lowBitrateWarningThresholdBps/],
     ['wrong legacy bitrateRangeBps', (r) => { delete r.encoding.maxMeasuredBitrateBps; delete r.encoding.lowBitrateWarningThresholdBps; r.encoding.bitrateRangeBps = [240000, 281000]; }, /bitrateRangeBps/],
     ['fastStart false', (r) => { r.encoding.fastStart = false; }, /fastStart must be true/],
     ['missing metadataTags', (r) => { delete r.encoding.metadataTags; }, /metadataTags must list artist, album, track, title/],
