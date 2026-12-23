@@ -317,7 +317,12 @@ bootstrap fallback plus missing-DOM validation keep failures actionable instead
 of leaving the loading screen indefinitely. The fallback watchdog stays armed
 until both the application and its stylesheet have settled, and if the timeout
 fires before `<body>` exists it applies the error UI when the body arrives, so
-a stalled stylesheet still produces an actionable reloadable error. GitHub
+a stalled stylesheet still produces an actionable reloadable error. Once that
+failure is terminal, an already initialized app is shut down: rendering,
+lifecycle sync, routing, playback controls and registered Media Session
+handlers stay inert, active audio stops and stale Media Session metadata is
+cleared; releasing the stylesheet or completing pending metadata cannot clear
+the fallback, and only the explicit retry reload recovers. GitHub
 Pages controls production cache headers; the local server sends
 `Cache-Control: no-cache` for development only.
 
@@ -413,7 +418,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,465,163 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,466,421 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -480,12 +485,15 @@ in CI with `npx playwright install --with-deps chromium webkit`.
   control, no overflow) with portrait resize restore on both releases.
 - `tests/mobile/bootstrap.test.mjs` (Playwright, mobile Chromium and WebKit)
   covers successful mobile initialization, module-load failure recovery,
-  hanging catalog response bodies and hanging stylesheets timing out with retry
-  recovery (including a timeout firing before `<body>` arrives or with a
-  finished empty body still rendering actionable error UI), failed stylesheets
-  not causing a false watchdog timeout after the app settles, sibling manifest
-  cancellation on failure, and a returning user with a warmed browser cache
-  across two application releases.
+  hanging catalog response bodies and hanging stylesheets timing out into a
+  persistent terminal fallback verified with real retry clicks (including a
+  timeout firing before `<body>` arrives, an empty body finishing while
+  DOMContentLoaded is blocked, and stylesheet release not clearing the error),
+  failed stylesheets not causing a false watchdog timeout after the app settles,
+  WebKit terminal-failure isolation over lifecycle events, routing, Media
+  Session actions, stylesheet release and pending manifest completion after a
+  direct album initializes, sibling manifest cancellation on failure, and a
+  returning user with a warmed browser cache across two application releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import

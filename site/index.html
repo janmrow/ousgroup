@@ -135,6 +135,8 @@
           clearTimeout(timer);
           console.error('OusGroup bootstrap failed:', error);
           scheduleApply();
+          // Let an initialized app tear down views/playback; failed stays terminal.
+          window.dispatchEvent(new Event('ousgroup-bootstrap-failed'));
         };
         window.OusGroupBootstrap = {
           ready() {
@@ -201,8 +203,8 @@
       }
     </style>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=c89fd58c9615">
-    <script type="module" src="app.js?v=c89fd58c9615"></script>
+    <link rel="stylesheet" href="styles.css?v=2c420d9d7f67">
+    <script type="module" src="app.js?v=2c420d9d7f67"></script>
   </head>
   <body>
     <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>

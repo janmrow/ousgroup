@@ -53,7 +53,12 @@ then identify its artist, title, artwork and tracklist.
   The fallback watchdog remains active until the application and stylesheet
   settle, and if its timeout fires before the body exists it renders the error
   as soon as the body arrives, so a stalled stylesheet still yields an
-  actionable reloadable error.
+  actionable reloadable error. A terminal bootstrap failure also shuts down an
+  already initialized application: rendering, lifecycle synchronization,
+  history navigation, playback controls and previously registered Media Session
+  handlers stay inert, active audio is stopped and stale Media Session
+  metadata is cleared, while stylesheet or pending-metadata completion cannot
+  clear the fallback; only the explicit reload recovery starts the app again.
 - With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog
   (`Albumy`) in catalog order: one native link (`?album=<id>`) per release
   covers an uncropped front-cover image with responsive `srcset`/`sizes` from
@@ -196,7 +201,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,465,163 bytes (171.5 MB decimal; 21.4% of
+  published site tree is 60 files, 171,466,421 bytes (171.5 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
