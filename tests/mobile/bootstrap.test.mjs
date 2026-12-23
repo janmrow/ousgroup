@@ -474,23 +474,20 @@ for (const [label, browserKey, device] of BROWSERS) {
     const page = await context.newPage();
     try {
       await page.clock.install();
-      // A held stylesheet blocks the load event (and, in the broken
-      // ordering, every following script): commit is as far as the
-      // navigation deterministically gets before the fallback timer.
+      // A held stylesheet blocks the load event (and, in Chromium, every
+      // following script). Wait until the fallback is registered and the
+      // document body is parsed so the timeout has a host to render into
+      // before advancing the controlled clock.
       await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
       await started;
-      // The stylesheet request starting does NOT imply the inline
-      // fallback has executed: the preload scanner (WebKit in
-      // particular) can fetch CSS ahead of the parser reaching the
-      // script, and runFor() before its 15s timer is registered would
-      // advance past nothing. Wait for the fallback global first;
-      // waitForFunction re-checks on DOM mutations/rAF injected by
-      // Playwright, which still fire while the fake clock is frozen
-      // (the parser inserting the following head elements triggers
-      // the mutation check right after the script runs).
-      await page.waitForFunction(() => Boolean(window.OusGroupBootstrap), undefined, {
-        timeout: 8000,
-      });
+      await page.waitForFunction(
+        () =>
+          Boolean(window.OusGroupBootstrap) &&
+          Boolean(document.body) &&
+          document.body.children.length > 0,
+        undefined,
+        { timeout: 8000 },
+      );
       await page.clock.runFor(16000);
       // The fallback (installed before the stylesheet) must render a
       // visible, actionable error even though CSS/DOMContentLoaded are
@@ -512,6 +509,107 @@ for (const [label, browserKey, device] of BROWSERS) {
       }
       await waitForCatalog(page, catalog.albums.length);
     } finally {
+      hangStylesheet = false;
+      releaseStylesheet();
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: bootstrap timeout before the body exists still renders an actionable error once the body arrives`, async () => {
+    const catalog = await readCatalog();
+    const cssBody = await readFile(join(SITE_ROOT, 'styles.css'));
+    const indexHtml = await readFile(join(SITE_ROOT, 'index.html'), 'utf8');
+    const split = indexHtml.indexOf('<body>');
+    assert.ok(split > 0, 'index.html has a body start');
+    const headHtml = indexHtml.slice(0, split);
+    const bodyHtml = indexHtml.slice(split);
+    let deliverHead;
+    const headSent = new Promise((resolveSent) => {
+      deliverHead = resolveSent;
+    });
+    let releaseBody;
+    const bodyGate = new Promise((resolveGate) => {
+      releaseBody = resolveGate;
+    });
+    let stylesheetStarted;
+    const started = new Promise((resolveStarted) => {
+      stylesheetStarted = resolveStarted;
+    });
+    let heldStylesheetRes = null;
+    let hangStylesheet = true;
+    let interceptIndex = true;
+    let bodyReleased = false;
+    const releaseStylesheet = () => {
+      const res = heldStylesheetRes;
+      if (res && !res.destroyed && !res.writableEnded) {
+        try {
+          res.writeHead(200, {
+            'Content-Type': 'text/css; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(cssBody);
+        } catch {
+          // The request may already have been torn down by cleanup.
+        }
+      }
+    };
+    const server = await startSiteServer({
+      cacheControl: 'no-store',
+      hook: async (rel, req, res) => {
+        if (rel === 'index.html' && interceptIndex) {
+          interceptIndex = false;
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.write(headHtml);
+          deliverHead();
+          await bodyGate;
+          res.end(bodyHtml);
+          return true;
+        }
+        if (!hangStylesheet || !rel.startsWith('styles.css')) return false;
+        heldStylesheetRes = res;
+        stylesheetStarted();
+        return true;
+      },
+    });
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    try {
+      await page.clock.install();
+      await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
+      await headSent;
+      await started;
+      await page.waitForFunction(
+        () => Boolean(window.OusGroupBootstrap) && !document.body,
+        undefined,
+        { timeout: 8000 },
+      );
+      await page.clock.runFor(16000);
+      assert.equal(
+        await page.evaluate(() => Boolean(document.body)),
+        false,
+        'timeout fired before the body was parsed',
+      );
+      releaseBody();
+      bodyReleased = true;
+      await waitForVisibleLoadError(page);
+      hangStylesheet = false;
+      releaseStylesheet();
+      await page.waitForFunction(pageCatalogOrLoadError, undefined, { timeout: 8000 });
+      const settled = await page.evaluate(pageCatalogOrLoadError);
+      if (settled === 'error') {
+        assert.equal(
+          await page.evaluate(pageClickVisibleRecovery),
+          true,
+          'visible recovery action clicked',
+        );
+      }
+      await waitForCatalog(page, catalog.albums.length);
+    } finally {
+      if (!bodyReleased) releaseBody();
       hangStylesheet = false;
       releaseStylesheet();
       await context.close();
