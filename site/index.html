@@ -109,17 +109,22 @@
             return;
           }
           let observer = null;
+          const cleanup = () => {
+            observer?.disconnect();
+            document.removeEventListener('readystatechange', attempt);
+          };
           const attempt = () => {
             if (applied || !errorUiReady()) return;
-            observer?.disconnect();
+            cleanup();
             ensureErrorUi();
           };
           if (document.documentElement && typeof MutationObserver === 'function') {
             observer = new MutationObserver(attempt);
             observer.observe(document.documentElement, { childList: true, subtree: true });
           }
+          document.addEventListener('readystatechange', attempt);
           document.addEventListener('DOMContentLoaded', () => {
-            observer?.disconnect();
+            cleanup();
             ensureErrorUi();
           }, { once: true });
           window.setTimeout(attempt, 0);

@@ -413,7 +413,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,464,969 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,465,163 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 

@@ -224,36 +224,49 @@ async function waitForVisibleLoadError(page) {
 // Explicit in-page mutation readiness for error UI that appears after a
 // navigation step: independent of Playwright's fake-clock-driven polling.
 async function waitForVisibleLoadErrorDom(page) {
-  await page.evaluate(
-    () =>
-      new Promise((resolve) => {
-        const ready = () => {
-          const notice = document.querySelector('[data-notice]');
-          const status = document.querySelector('[data-status-text]');
-          const action = document.querySelector('[data-retry]');
-          if (
-            notice &&
-            !notice.hidden &&
-            status &&
-            /Nie udało się wczytać/.test(status.textContent) &&
-            action &&
-            !action.hidden &&
-            !action.disabled
-          ) {
-            observer.disconnect();
-            resolve(true);
-          }
-        };
-        const observer = new MutationObserver(ready);
-        observer.observe(document.documentElement, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ['hidden', 'disabled'],
-        });
-        ready();
+  let timer;
+  try {
+    await Promise.race([
+      page.evaluate(
+        () =>
+          new Promise((resolve) => {
+            const ready = () => {
+              const notice = document.querySelector('[data-notice]');
+              const status = document.querySelector('[data-status-text]');
+              const action = document.querySelector('[data-retry]');
+              if (
+                notice &&
+                !notice.hidden &&
+                status &&
+                /Nie udało się wczytać/.test(status.textContent) &&
+                action &&
+                !action.hidden &&
+                !action.disabled
+              ) {
+                observer.disconnect();
+                resolve(true);
+              }
+            };
+            const observer = new MutationObserver(ready);
+            observer.observe(document.documentElement, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeFilter: ['hidden', 'disabled'],
+            });
+            ready();
+          }),
+      ),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error('bootstrap error UI did not render after body arrival')),
+          8000,
+        );
       }),
-  );
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
   await waitForVisibleLoadError(page);
 }
 
@@ -728,6 +741,101 @@ for (const [label, browserKey, device] of BROWSERS) {
       await page.clock.runFor(16000);
       await waitForVisibleLoadError(page);
     } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: bootstrap timeout with an empty body finishing while DOMContentLoaded is blocked renders error before CSS release`, async () => {
+    const indexHtml = await readFile(join(SITE_ROOT, 'index.html'), 'utf8');
+    const split = indexHtml.indexOf('<body>');
+    assert.ok(split > 0, 'index.html has a body start');
+    const headHtml = indexHtml.slice(0, split);
+    const cssBody = await readFile(join(SITE_ROOT, 'styles.css'));
+    let indexStarted;
+    const started = new Promise((resolveStarted) => {
+      indexStarted = resolveStarted;
+    });
+    let finishBody;
+    const bodyGate = new Promise((resolveGate) => {
+      finishBody = resolveGate;
+    });
+    let stylesheetStarted;
+    const cssStarted = new Promise((resolveStarted) => {
+      stylesheetStarted = resolveStarted;
+    });
+    let heldStylesheetRes = null;
+    let hangStylesheet = true;
+    let interceptIndex = true;
+    let bodyFinished = false;
+    const finishBodyResponse = () => {
+      if (bodyFinished) return;
+      bodyFinished = true;
+      finishBody();
+    };
+    const releaseStylesheet = () => {
+      const res = heldStylesheetRes;
+      if (res && !res.destroyed && !res.writableEnded) {
+        try {
+          res.writeHead(200, {
+            'Content-Type': 'text/css; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.end(cssBody);
+        } catch {
+          // The request may already have been torn down by cleanup.
+        }
+      }
+    };
+    const server = await startSiteServer({
+      cacheControl: 'no-store',
+      hook: async (rel, req, res) => {
+        if (rel === 'index.html' && interceptIndex) {
+          interceptIndex = false;
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          });
+          res.write(headHtml);
+          res.write('<body>');
+          indexStarted();
+          await bodyGate;
+          res.end('');
+          return true;
+        }
+        if (!hangStylesheet || !rel.startsWith('styles.css')) return false;
+        heldStylesheetRes = res;
+        stylesheetStarted();
+        return true;
+      },
+    });
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    try {
+      await page.clock.install();
+      await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
+      await started;
+      await cssStarted;
+      await page.waitForFunction(
+        () =>
+          Boolean(window.OusGroupBootstrap) &&
+          Boolean(document.body) &&
+          document.body.children.length === 0 &&
+          document.readyState === 'loading',
+        undefined,
+        { timeout: 8000 },
+      );
+      await page.clock.runFor(16000);
+      finishBodyResponse();
+      await waitForVisibleLoadErrorDom(page);
+      assert.ok(
+        heldStylesheetRes && !heldStylesheetRes.writableEnded,
+        'error UI rendered while the stylesheet is still held',
+      );
+    } finally {
+      finishBodyResponse();
+      hangStylesheet = false;
+      releaseStylesheet();
       await context.close();
       await server.close();
     }
