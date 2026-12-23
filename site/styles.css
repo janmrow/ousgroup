@@ -876,6 +876,10 @@ input[type="range"]:focus-visible {
     align-items: stretch;
   }
 
+  .transport-track {
+    flex: 0 0 auto;
+  }
+
   .transport-art {
     display: none;
   }

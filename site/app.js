@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=5a26eda487ba';
+import { createPlayer } from './player.js?v=c89fd58c9615';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -42,6 +42,7 @@ const muteButton = document.querySelector('[data-mute]');
 const BOOTSTRAP_ERROR_MESSAGE =
   'Nie udało się wczytać albumów. Odśwież stronę i spróbuj ponownie.';
 const REQUEST_TIMEOUT_MS = 15000;
+const bootstrapFailed = () => Boolean(globalThis.OusGroupBootstrap?.failed);
 
 const requiredElements = {
   audio,
@@ -1215,6 +1216,7 @@ function handleRoute({ pop = false } = {}) {
 }
 
 async function loadCatalog() {
+  if (bootstrapFailed()) return;
   const token = ++loadToken;
   activeLoadController?.abort();
   const controller = new AbortController();
@@ -1224,14 +1226,14 @@ async function loadCatalog() {
   globalThis.OusGroupBootstrap?.ready();
   try {
     const entries = await loadAlbums(controller.signal);
-    if (token !== loadToken) return;
+    if (token !== loadToken || bootstrapFailed()) return;
     const route = startExperience(entries);
     if (hadNoticeFocus) {
       if (route.kind === 'album') playButton.focus({ preventScroll: true });
       else focusCatalogLink(null);
     }
   } catch (error) {
-    if (token !== loadToken) return;
+    if (token !== loadToken || bootstrapFailed()) return;
     showLoadError(error);
     if (hadNoticeFocus) retryButton.focus({ preventScroll: true });
   } finally {
@@ -1475,6 +1477,7 @@ function initializeApplication() {
   prevButton.addEventListener('click', () => player?.previous());
   nextButton.addEventListener('click', () => player?.next());
   retryButton.addEventListener('click', () => {
+    if (bootstrapFailed()) return;
     if (view === 'album' && currentAlbum && player) player.retry();
     else void loadCatalog();
   });
