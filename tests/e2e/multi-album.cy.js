@@ -921,7 +921,9 @@ describe('album catalog and URL navigation', () => {
       expect(test.state.metadata?.artist, 'album artist metadata').to.eq('Artist A');
       expect(test.state.metadata?.album, 'album title metadata').to.eq('Album A');
       expect(test.state.playbackState, 'idle playback state').to.eq('none');
-      expect(test.invoke('play'), 'play handler registered').to.eq(true);
+    });
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('play'), 'play handler registered').to.eq(true);
     });
     expectPlaying('/albums/synthetic-a/audio/01.m4a');
     expectProgress();
@@ -985,6 +987,8 @@ describe('album catalog and URL navigation', () => {
     cy.get('[data-track-index="1"]').should('have.attr', 'aria-current', 'true');
     cy.window().should((win) => {
       expect(win.__mediaSessionTest.state.metadata?.title, 'final track metadata unchanged').to.eq('A Two (Bonus Track)');
+    });
+    cy.window().then((win) => {
       expect(win.__mediaSessionTest.invoke('pause'), 'pause handler still available').to.eq(true);
     });
     expectPaused('/albums/synthetic-a/audio/02.m4a');
@@ -1093,6 +1097,9 @@ describe('album catalog and URL navigation', () => {
         'previoustrack',
         'nexttrack',
       ]);
+    });
+    cy.window().then((win) => {
+      const test = win.__mediaSessionTest;
       expect(test.invoke('seekto'), 'unsupported/unregistered action is a safe no-op').to.eq(false);
       expect(test.invoke('play'), 'supported play handler works').to.eq(true);
     });
