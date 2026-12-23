@@ -29,11 +29,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium webkit
 
       - name: Verify catalog
         run: npm run verify:catalog
+
+      - name: Run real FFmpeg integration tests
+        env:
+          REQUIRE_FFMPEG: '1'
+        run: npm run test:integration
 
       - name: Run unit, E2E and mobile tests
         run: npm test
