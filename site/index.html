@@ -100,8 +100,8 @@
         };
         const errorUiReady = () =>
           Boolean(document.body) &&
-          document.body.children.length > 0 &&
-          (Boolean(document.querySelector('[data-notice]')) || document.readyState !== 'loading');
+          (document.readyState !== 'loading' ||
+            (document.body.children.length > 0 && Boolean(document.querySelector('[data-notice]'))));
         const scheduleApply = () => {
           if (applied) return;
           if (errorUiReady()) {
@@ -157,8 +157,16 @@
         window.addEventListener(
           'error',
           (event) => {
-            if (state === 'ready' || state === 'failed') return;
             const target = event.target;
+            if (
+              target &&
+              target.tagName === 'LINK' &&
+              /(^|\s)stylesheet(\s|$)/i.test(target.rel || '')
+            ) {
+              markStylesheetSettled();
+              return;
+            }
+            if (state === 'ready' || state === 'failed') return;
             if (target === window) {
               revealFailure(event.error ?? new Error(event.message || 'initialization error'));
             } else if (target && target.tagName === 'SCRIPT') {

@@ -221,6 +221,42 @@ async function waitForVisibleLoadError(page) {
   return state;
 }
 
+// Explicit in-page mutation readiness for error UI that appears after a
+// navigation step: independent of Playwright's fake-clock-driven polling.
+async function waitForVisibleLoadErrorDom(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const ready = () => {
+          const notice = document.querySelector('[data-notice]');
+          const status = document.querySelector('[data-status-text]');
+          const action = document.querySelector('[data-retry]');
+          if (
+            notice &&
+            !notice.hidden &&
+            status &&
+            /Nie udało się wczytać/.test(status.textContent) &&
+            action &&
+            !action.hidden &&
+            !action.disabled
+          ) {
+            observer.disconnect();
+            resolve(true);
+          }
+        };
+        const observer = new MutationObserver(ready);
+        observer.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['hidden', 'disabled'],
+        });
+        ready();
+      }),
+  );
+  await waitForVisibleLoadError(page);
+}
+
 function pageCatalogOrLoadError() {
   const visible = (el) => {
     if (!el || el.hidden) return false;
@@ -595,7 +631,7 @@ for (const [label, browserKey, device] of BROWSERS) {
       );
       releaseBody();
       bodyReleased = true;
-      await waitForVisibleLoadError(page);
+      await waitForVisibleLoadErrorDom(page);
       hangStylesheet = false;
       releaseStylesheet();
       await page.waitForFunction(pageCatalogOrLoadError, undefined, { timeout: 8000 });
@@ -612,6 +648,86 @@ for (const [label, browserKey, device] of BROWSERS) {
       if (!bodyReleased) releaseBody();
       hangStylesheet = false;
       releaseStylesheet();
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: a failed stylesheet does not trigger a false bootstrap timeout after the app settles`, async () => {
+    const catalog = await readCatalog();
+    const server = await startSiteServer({
+      cacheControl: 'no-store',
+      hook: (rel, req, res) => {
+        if (!rel.startsWith('styles.css')) return false;
+        res.writeHead(404, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end('Not Found');
+        return true;
+      },
+    });
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    try {
+      await page.clock.install();
+      await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
+      await waitForCatalog(page, catalog.albums.length);
+      await page.clock.runFor(16000);
+      const state = await page.evaluate(() => {
+        const catalogView = document.querySelector('[data-catalog-view]');
+        const notice = document.querySelector('[data-notice]');
+        return {
+          catalogVisible: Boolean(catalogView && !catalogView.hidden),
+          noticeVisible: Boolean(notice && !notice.hidden && notice.getClientRects().length > 0),
+          status: document.querySelector('[data-status-text]')?.textContent ?? '',
+        };
+      });
+      assert.equal(state.catalogVisible, true, 'catalog remains visible past the watchdog deadline');
+      assert.equal(state.noticeVisible, false, 'no false bootstrap error hides the catalog');
+      assert.doesNotMatch(state.status, /Nie udało się wczytać/);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: bootstrap timeout with a finished empty body still renders an actionable error`, async () => {
+    const indexHtml = await readFile(join(SITE_ROOT, 'index.html'), 'utf8');
+    const split = indexHtml.indexOf('<body>');
+    assert.ok(split > 0, 'index.html has a body start');
+    const headHtml = indexHtml
+      .slice(0, split)
+      .replace(/<script\b[^>]*type="module"[^>]*><\/script>/, '');
+    assert.equal(headHtml.includes('type="module"'), false, 'test serves a shell without app module');
+    const server = await startSiteServer({
+      cacheControl: 'no-store',
+      hook: (rel, req, res) => {
+        if (rel !== 'index.html') return false;
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        });
+        res.end(headHtml);
+        return true;
+      },
+    });
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    try {
+      await page.clock.install();
+      await page.goto(server.url, { waitUntil: 'commit', timeout: 15000 });
+      await page.waitForFunction(
+        () =>
+          Boolean(window.OusGroupBootstrap) &&
+          Boolean(document.body) &&
+          document.body.children.length === 0,
+        undefined,
+        { timeout: 8000 },
+      );
+      await page.clock.runFor(16000);
+      await waitForVisibleLoadError(page);
+    } finally {
       await context.close();
       await server.close();
     }

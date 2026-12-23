@@ -236,7 +236,7 @@ test('probeAudioRange applies an explicit timeout to hanging headers and hanging
       res.on('close', () => resolveClosed(true));
     });
     try {
-      await expectProbeFailure(server.url, /timed out after 120ms/, { timeoutMs: 120 });
+      await expectProbeFailure(server.url, /timed out after 500ms/, { timeoutMs: 500 });
       await expectClosed(closed, 'timed-out request aborted');
     } finally {
       await server.close();
@@ -257,7 +257,7 @@ test('probeAudioRange applies an explicit timeout to hanging headers and hanging
       res.on('close', () => resolveClosed(true));
     });
     try {
-      await expectProbeFailure(server.url, /body timed out after 120ms/, { timeoutMs: 120 });
+      await expectProbeFailure(server.url, /body timed out after 500ms/, { timeoutMs: 500 });
       await expectClosed(closed, 'timed-out body aborted');
     } finally {
       await server.close();

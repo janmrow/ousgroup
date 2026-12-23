@@ -413,7 +413,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,464,727 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,464,969 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -481,9 +481,11 @@ in CI with `npx playwright install --with-deps chromium webkit`.
 - `tests/mobile/bootstrap.test.mjs` (Playwright, mobile Chromium and WebKit)
   covers successful mobile initialization, module-load failure recovery,
   hanging catalog response bodies and hanging stylesheets timing out with retry
-  recovery (including a timeout firing before `<body>` arrives), sibling
-  manifest cancellation on failure, and a returning user with a warmed browser
-  cache across two application releases.
+  recovery (including a timeout firing before `<body>` arrives or with a
+  finished empty body still rendering actionable error UI), failed stylesheets
+  not causing a false watchdog timeout after the app settles, sibling manifest
+  cancellation on failure, and a returning user with a warmed browser cache
+  across two application releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
