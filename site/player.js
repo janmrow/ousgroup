@@ -356,6 +356,11 @@ export function createPlayer({ audio, tracks, onChange = () => {} }) {
 
   function previous() {
     if (destroyed) return;
+    if (status === 'error' || status === 'blocked') {
+      if (selectedIndex === 0) return;
+      loadTrack(selectedIndex - 1, false);
+      return;
+    }
     const time = Number.isFinite(audio.currentTime) ? audio.currentTime : currentTime;
     if (loaded && time >= 3) {
       audio.currentTime = 0;

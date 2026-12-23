@@ -18,6 +18,9 @@
         let state = 'loading';
         let timer = 0;
         let applied = false;
+        let appReady = false;
+        let stylesheetReady = false;
+        let watchingStylesheet = false;
         const boundRetries = [];
         const reloadFresh = () => {
           const url = new URL(window.location.href);
@@ -84,14 +87,47 @@
           for (const view of document.querySelectorAll(HIDDEN_VIEWS)) view.hidden = true;
           document.title = 'OusGroup';
         };
+        const settleReady = () => {
+          if (!appReady || !stylesheetReady || state !== 'loading') return;
+          state = 'ready';
+          clearTimeout(timer);
+          for (const retry of boundRetries) retry.removeEventListener('click', reloadFresh);
+          boundRetries.length = 0;
+        };
+        const markStylesheetSettled = () => {
+          stylesheetReady = true;
+          settleReady();
+        };
+        const errorUiReady = () =>
+          Boolean(document.body) &&
+          (document.readyState !== 'loading' ||
+            (document.body.children.length > 0 && Boolean(document.querySelector('[data-notice]'))));
         const scheduleApply = () => {
           if (applied) return;
-          if (document.body && document.body.children.length > 0) {
+          if (errorUiReady()) {
             ensureErrorUi();
             return;
           }
-          document.addEventListener('DOMContentLoaded', ensureErrorUi, { once: true });
-          window.setTimeout(ensureErrorUi, 0);
+          let observer = null;
+          const cleanup = () => {
+            observer?.disconnect();
+            document.removeEventListener('readystatechange', attempt);
+          };
+          const attempt = () => {
+            if (applied || !errorUiReady()) return;
+            cleanup();
+            ensureErrorUi();
+          };
+          if (document.documentElement && typeof MutationObserver === 'function') {
+            observer = new MutationObserver(attempt);
+            observer.observe(document.documentElement, { childList: true, subtree: true });
+          }
+          document.addEventListener('readystatechange', attempt);
+          document.addEventListener('DOMContentLoaded', () => {
+            cleanup();
+            ensureErrorUi();
+          }, { once: true });
+          window.setTimeout(attempt, 0);
         };
         const revealFailure = (error) => {
           if (state === 'ready' || state === 'failed') return;
@@ -99,23 +135,45 @@
           clearTimeout(timer);
           console.error('OusGroup bootstrap failed:', error);
           scheduleApply();
+          // Let an initialized app tear down views/playback; failed stays terminal.
+          window.dispatchEvent(new Event('ousgroup-bootstrap-failed'));
         };
         window.OusGroupBootstrap = {
           ready() {
-            state = 'ready';
-            clearTimeout(timer);
-            for (const retry of boundRetries) retry.removeEventListener('click', reloadFresh);
-            boundRetries.length = 0;
+            appReady = true;
+            if (state !== 'loading') return;
+            if (!stylesheetReady) {
+              const link = document.querySelector('link[rel="stylesheet"]');
+              if (!link || link.sheet) {
+                stylesheetReady = true;
+              } else if (!watchingStylesheet) {
+                watchingStylesheet = true;
+                link.addEventListener('load', markStylesheetSettled, { once: true });
+                link.addEventListener('error', markStylesheetSettled, { once: true });
+              }
+            }
+            settleReady();
           },
           fail(error) {
             revealFailure(error ?? new Error('bootstrap failure'));
+          },
+          get failed() {
+            return state === 'failed';
           },
         };
         window.addEventListener(
           'error',
           (event) => {
-            if (state === 'ready' || state === 'failed') return;
             const target = event.target;
+            if (
+              target &&
+              target.tagName === 'LINK' &&
+              /(^|\s)stylesheet(\s|$)/i.test(target.rel || '')
+            ) {
+              markStylesheetSettled();
+              return;
+            }
+            if (state === 'ready' || state === 'failed') return;
             if (target === window) {
               revealFailure(event.error ?? new Error(event.message || 'initialization error'));
             } else if (target && target.tagName === 'SCRIPT') {
@@ -145,8 +203,8 @@
       }
     </style>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=5a26eda487ba">
-    <script type="module" src="app.js?v=5a26eda487ba"></script>
+    <link rel="stylesheet" href="styles.css?v=2c420d9d7f67">
+    <script type="module" src="app.js?v=2c420d9d7f67"></script>
   </head>
   <body>
     <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>

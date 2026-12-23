@@ -118,7 +118,12 @@ const ALBUM_LONG = syntheticAlbum({
   title: 'Album o Bardzo Długim Tytule Który Musi Się Złamać Bez Przepełnienia',
   artist: 'Artystka z Bardzo Długim Nazwiskiem Trudnym Do Złożenia W Wąskim Widoku',
   alt: 'Bardzo długi tekst alternatywny okładki służący wyłącznie jako zapasowa powierzchnia przy błędzie ładowania grafiki',
-  tracks: [{ title: 'Long One' }],
+  tracks: [
+    {
+      title:
+        'Bardzo Długi Tytuł Utworu Który Zawija Się Bez Nakładania',
+    },
+  ],
 });
 
 // 33-track list mirroring the late-track/end geometry of a long release
@@ -166,6 +171,67 @@ function resetFlags() {
   releaseDelayedCatalog = null;
   delayedCatalogReleased = false;
   pendingDelayedCatalog.length = 0;
+}
+
+function installMediaSessionDouble(
+  win,
+  { unsupported = [], throwMetadata = false, throwPlaybackState = false } = {},
+) {
+  const handlers = new Map();
+  const state = { metadata: null, playbackState: 'none' };
+  const session = {
+    get metadata() {
+      return state.metadata;
+    },
+    set metadata(value) {
+      if (throwMetadata) throw new win.Error('metadata unsupported');
+      state.metadata = value;
+    },
+    get playbackState() {
+      return state.playbackState;
+    },
+    set playbackState(value) {
+      if (throwPlaybackState) throw new win.Error('playback state unsupported');
+      state.playbackState = value;
+    },
+    setActionHandler(action, handler) {
+      if (unsupported.includes(action)) {
+        throw new win.Error(`unsupported action ${action}`);
+      }
+      if (handler === null) handlers.delete(action);
+      else if (typeof handler === 'function') handlers.set(action, handler);
+      else throw new win.TypeError('handler must be a function or null');
+    },
+  };
+  class TestMediaMetadata {
+    constructor(data = {}) {
+      Object.assign(this, {
+        title: data.title,
+        artist: data.artist,
+        album: data.album,
+        artwork: data.artwork,
+      });
+    }
+  }
+  Object.defineProperty(win.navigator, 'mediaSession', {
+    configurable: true,
+    get: () => session,
+  });
+  Object.defineProperty(win, 'MediaMetadata', {
+    configurable: true,
+    value: TestMediaMetadata,
+  });
+  win.__mediaSessionTest = {
+    handlers,
+    state,
+    actions: () => [...handlers.keys()],
+    invoke(action, details = { action }) {
+      const handler = handlers.get(action);
+      if (typeof handler !== 'function') return false;
+      handler(details);
+      return true;
+    },
+  };
 }
 
 function replyAudio(req) {
@@ -832,6 +898,218 @@ describe('album catalog and URL navigation', () => {
     expectPlaying('/albums/synthetic-b/audio/01.m4a');
     cy.get('[data-track-index="0"]').should('have.attr', 'aria-current', 'true');
     cy.get('[data-album-title]').should('have.text', 'Album B');
+  });
+
+  it('Media Session action handlers: play/pause and next/previous follow player semantics, metadata/state update, and next on the final track does not wrap', () => {
+    cy.visit('/ousgroup/', {
+      onBeforeLoad(win) {
+        installMediaSessionDouble(win);
+      },
+    });
+    expectCatalog();
+    openAlbum('synthetic-a');
+
+    cy.window().should((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.actions(), 'registered Media Session actions').to.have.members([
+        'play',
+        'pause',
+        'previoustrack',
+        'nexttrack',
+      ]);
+      expect(test.state.metadata?.title, 'initial selected track metadata').to.eq('A One');
+      expect(test.state.metadata?.artist, 'album artist metadata').to.eq('Artist A');
+      expect(test.state.metadata?.album, 'album title metadata').to.eq('Album A');
+      expect(test.state.playbackState, 'idle playback state').to.eq('none');
+    });
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('play'), 'play handler registered').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.playbackState, 'playing state').to.eq('playing');
+    });
+
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('pause'), 'pause handler invoked').to.eq(true);
+    });
+    expectPaused('/albums/synthetic-a/audio/01.m4a');
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.playbackState, 'paused state').to.eq('paused');
+    });
+
+    // Paused next/previous keep the paused intent and update metadata.
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('nexttrack'), 'nexttrack handler invoked').to.eq(true);
+    });
+    expectPaused('/albums/synthetic-a/audio/02.m4a');
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.metadata?.title, 'next selected track metadata').to.eq('A Two (Bonus Track)');
+      expect(win.__mediaSessionTest.state.playbackState, 'paused next stays paused').to.eq('paused');
+    });
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('previoustrack'), 'previoustrack handler invoked').to.eq(true);
+    });
+    expectPaused('/albums/synthetic-a/audio/01.m4a');
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.metadata?.title, 'previous metadata restored').to.eq('A One');
+      expect(win.__mediaSessionTest.state.playbackState, 'paused previous stays paused').to.eq('paused');
+    });
+
+    // Explicit play resumes, then nexttrack while playing keeps the playing intent.
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('play'), 'resume handler invoked').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('nexttrack'), 'playing nexttrack invoked').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/02.m4a');
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.metadata?.title, 'playing next metadata').to.eq('A Two (Bonus Track)');
+      expect(win.__mediaSessionTest.state.playbackState, 'playing next keeps playing').to.eq('playing');
+    });
+
+    let requestsAtEnd = 0;
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      requestsAtEnd = interceptions.length;
+    });
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('nexttrack'), 'nexttrack on final track handled').to.eq(true);
+    });
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'final track keeps playing').to.eq(false);
+      expect($audio.prop('currentSrc'), 'final next does not wrap').to.include(
+        '/albums/synthetic-a/audio/02.m4a',
+      );
+    });
+    cy.get('[data-track-index="1"]').should('have.attr', 'aria-current', 'true');
+    cy.window().should((win) => {
+      expect(win.__mediaSessionTest.state.metadata?.title, 'final track metadata unchanged').to.eq('A Two (Bonus Track)');
+    });
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('pause'), 'pause handler still available').to.eq(true);
+    });
+    expectPaused('/albums/synthetic-a/audio/02.m4a');
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      expect(interceptions.length, 'no new audio request from final nexttrack').to.eq(requestsAtEnd);
+    });
+  });
+
+  it('Media Session previously registered handlers are inert on the catalog, and after opening B handlers target the active album', () => {
+    cy.visit('/ousgroup/', {
+      onBeforeLoad(win) {
+        installMediaSessionDouble(win);
+      },
+    });
+    expectCatalog();
+    openAlbum('synthetic-a');
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('play'), 'album A play handler').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    expectProgress();
+    let requestsBeforeCatalog = 0;
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      requestsBeforeCatalog = interceptions.length;
+      expect(requestsBeforeCatalog, 'album A requested audio').to.be.gte(1);
+    });
+
+    backHome();
+    expectCatalog();
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'catalog leaves audio paused').to.eq(true);
+      expect($audio.prop('src'), 'catalog clears audio source').to.eq('');
+      expect($audio.attr('src'), 'source attribute removed').to.not.exist;
+    });
+    cy.window().should((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.handlers.size, 'previously registered handlers remain captured').to.eq(4);
+      expect(test.state.metadata, 'catalog clears Media Session metadata').to.eq(null);
+      expect(test.state.playbackState, 'catalog clears playback state').to.eq('none');
+    });
+
+    cy.window().then((win) => {
+      const test = win.__mediaSessionTest;
+      for (const action of ['play', 'pause', 'previoustrack', 'nexttrack']) {
+        expect(test.invoke(action), `stale ${action} handler is registered`).to.eq(true);
+      }
+    });
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      expect(interceptions.length, 'stale catalog handlers make no audio requests').to.eq(
+        requestsBeforeCatalog,
+      );
+    });
+    cy.get('[data-catalog-view]').should('be.visible');
+    cy.get('#audio').should(($audio) => {
+      expect($audio.prop('paused'), 'stale handlers cannot restart audio').to.eq(true);
+      expect($audio.prop('src'), 'stale handlers cannot restore a source').to.eq('');
+    });
+
+    // Opening B retargets the already registered handlers to B, never A.
+    openAlbum('synthetic-b');
+    cy.window().then((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.handlers.size, 'handlers stay registered without duplicates').to.eq(4);
+      expect(test.state.metadata?.title, 'B metadata on open').to.eq('B One');
+      expect(test.invoke('play'), 'handler plays active album').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-b/audio/01.m4a');
+    cy.window().then((win) => {
+      expect(win.__mediaSessionTest.invoke('nexttrack'), 'handler next on active album').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-b/audio/02.m4a');
+    cy.window().should((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.state.metadata?.title, 'B next track metadata').to.eq('B Two (Bonus Track)');
+      expect(test.state.metadata?.artist, 'B artist metadata').to.eq('Artist B');
+      expect(test.state.metadata?.album, 'B album metadata').to.eq('Album B');
+      expect(test.state.playbackState, 'B playback state').to.eq('playing');
+    });
+    cy.get('@syntheticMedia.all').should((interceptions) => {
+      const afterSwitch = interceptions.slice(requestsBeforeCatalog);
+      expect(afterSwitch.length, 'B handlers requested audio').to.be.gte(1);
+      for (const interception of afterSwitch) {
+        expect(interception.request.url, 'post-switch audio stays in album B').to.include(
+          '/albums/synthetic-b/audio/',
+        );
+      }
+    });
+  });
+
+  it('Media Session unsupported actions and throwing metadata/state setters stay safe while playback handlers still work', () => {
+    cy.visit('/ousgroup/', {
+      onBeforeLoad(win) {
+        installMediaSessionDouble(win, {
+          unsupported: ['pause'],
+          throwMetadata: true,
+          throwPlaybackState: true,
+        });
+      },
+    });
+    expectCatalog();
+    openAlbum('synthetic-a');
+    cy.window().should((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.actions(), 'remaining actions register after an unsupported action throws').to.deep.eq([
+        'play',
+        'previoustrack',
+        'nexttrack',
+      ]);
+    });
+    cy.window().then((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.invoke('seekto'), 'unsupported/unregistered action is a safe no-op').to.eq(false);
+      expect(test.invoke('play'), 'supported play handler works').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/01.m4a');
+    cy.window().then((win) => {
+      const test = win.__mediaSessionTest;
+      expect(test.invoke('pause'), 'unsupported pause action remains unregistered').to.eq(false);
+      expect(test.invoke('nexttrack'), 'supported next handler still works').to.eq(true);
+    });
+    expectPlaying('/albums/synthetic-a/audio/02.m4a');
   });
 
   it('playback recovery at 390x844: late-track 404 error, blocked guidance and ended/restart stay fully in the viewport with the transport; retry/replay work on the same file without scrolling to the notice', () => {
@@ -1568,6 +1846,290 @@ describe('album catalog and URL navigation', () => {
     cy.get('[data-play-toggle]').click();
     expectPlaying('/albums/synthetic-long/audio/01.m4a');
     expectProgress();
+  });
+
+  it('narrow transport is naturally sized at <=340px (budget 180px at 320x568), with long titles and ordinary widths not overlapping or overflowing', () => {
+    const expectNaturalTransport = (label, { narrow }) => {
+      cy.window().should((win) => {
+        const doc = win.document;
+        const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+        const track = doc.querySelector('.transport-track').getBoundingClientRect();
+        const meta = doc.querySelector('.transport-meta').getBoundingClientRect();
+        const controls = doc.querySelector('.transport-controls').getBoundingClientRect();
+        const title = doc.querySelector('[data-now-title]');
+        const titleRect = title.getBoundingClientRect();
+        const seek = doc.querySelector('[data-seek]').getBoundingClientRect();
+        expect(transport.height, `${label}: transport has usable content`).to.be.gte(90);
+        if (narrow) {
+          expect(transport.height, `${label}: compact transport height`).to.be.lte(180);
+        } else {
+          expect(transport.height, `${label}: ordinary row layout height`).to.be.lte(260);
+        }
+        expect(transport.bottom, `${label}: transport fixed to bottom`).to.be.closeTo(
+          win.innerHeight,
+          1,
+        );
+        const transportWidth = doc.documentElement.clientWidth;
+        expect(transport.left, `${label}: transport spans viewport (left)`).to.be.lte(1);
+        expect(transport.width, `${label}: transport spans viewport`).to.be.closeTo(
+          transportWidth,
+          1,
+        );
+        expect(doc.documentElement.scrollWidth, `${label}: no horizontal overflow`).to.be.lte(
+          win.innerWidth + 1,
+        );
+        expect(title.textContent, `${label}: long track label rendered`).to.include('Bardzo Długi');
+        expect(title.scrollWidth, `${label}: title wraps inside its box`).to.be.lte(
+          title.clientWidth + 1,
+        );
+        expect(titleRect.right, `${label}: title stays inside viewport`).to.be.lte(
+          win.innerWidth + 1,
+        );
+        const overlapX =
+          Math.min(track.right, controls.right) - Math.max(track.left, controls.left);
+        const overlapY =
+          Math.min(track.bottom, controls.bottom) - Math.max(track.top, controls.top);
+        expect(
+          overlapX <= 0 || overlapY <= 0,
+          `${label}: track metadata and controls do not overlap`,
+        ).to.eq(true);
+        if (narrow) {
+          // Column layout: the metadata box itself is content-sized (the old
+          // 8em vertical flex basis created ~128px of empty track space).
+          expect(track.height, `${label}: track box is content-sized`).to.be.closeTo(
+            meta.height,
+            2,
+          );
+          expect(Math.abs(meta.top - track.top), `${label}: no empty space above meta`).to.be.lte(
+            2,
+          );
+          expect(
+            Math.abs(track.bottom - meta.bottom),
+            `${label}: no empty space below meta`,
+          ).to.be.lte(2);
+          expect(controls.top - track.bottom, `${label}: compact gap above controls`)
+            .to.be.gte(-1)
+            .and.lte(12);
+        } else {
+          expect(controls.left - track.right, `${label}: controls beside track`).to.be.gte(-1);
+        }
+        for (const selector of [
+          '[data-prev]',
+          '[data-play-toggle]',
+          '[data-next]',
+          '[data-seek]',
+        ]) {
+          const rect = doc.querySelector(selector).getBoundingClientRect();
+          expect(rect.width, `${label}: ${selector} touch width`).to.be.gte(40);
+          expect(rect.height, `${label}: ${selector} touch height`).to.be.gte(40);
+          expect(rect.top, `${label}: ${selector} inside transport (top)`).to.be.gte(
+            transport.top - 1,
+          );
+          expect(rect.bottom, `${label}: ${selector} inside viewport (bottom)`).to.be.lte(
+            win.innerHeight + 1,
+          );
+          expect(rect.left, `${label}: ${selector} inside viewport (left)`).to.be.gte(-1);
+          expect(rect.right, `${label}: ${selector} inside viewport (right)`).to.be.lte(
+            win.innerWidth + 1,
+          );
+        }
+        expect(seek.width, `${label}: seek width`).to.be.gt(80);
+      });
+    };
+
+    cy.then(() => {
+      flags.albums = ['synthetic-a', 'synthetic-long'];
+    });
+    cy.viewport(320, 568);
+    cy.visit('/ousgroup/?album=synthetic-long');
+    expectAlbumReady();
+    cy.get('[data-track-index="0"]').should('contain.text', 'Bardzo Długi Tytuł');
+    expectNaturalTransport('320x568', { narrow: true });
+
+    // At 320x480 the compact transport leaves usable content above it, and
+    // playback controls remain reachable.
+    cy.viewport(320, 480);
+    expectNaturalTransport('320x480', { narrow: true });
+    cy.window().should((win) => {
+      const doc = win.document;
+      const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+      const clearance = parseFloat(
+        win.getComputedStyle(doc.documentElement).getPropertyValue('--transport-clearance'),
+      );
+      expect(clearance, '320x480: bottom clearance covers transport height').to.be.gte(
+        transport.height - 1,
+      );
+    });
+    cy.window().then((win) => {
+      win.scrollTo(0, win.document.documentElement.scrollHeight);
+    });
+    cy.get('[data-track-index="0"]').should(($row) => {
+      const row = $row.get(0).getBoundingClientRect();
+      const transport = $row.get(0).ownerDocument
+        .querySelector('[data-player]')
+        .getBoundingClientRect();
+      expect(row.top, '320x480: first track row reachable (top)').to.be.gte(-1);
+      expect(row.bottom, '320x480: first track row clears the transport').to.be.lte(
+        transport.top + 1,
+      );
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-long/audio/01.m4a');
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-long/audio/01.m4a');
+
+    // Exactly at the breakpoint and immediately above it: compact column then
+    // the ordinary row layout, both without overlap.
+    cy.viewport(340, 568);
+    expectNaturalTransport('340x568', { narrow: true });
+    cy.viewport(341, 568);
+    expectNaturalTransport('341x568', { narrow: false });
+    cy.viewport(390, 844);
+    expectNaturalTransport('390x844', { narrow: false });
+    cy.viewport(1280, 720);
+    expectNaturalTransport('1280x720', { narrow: false });
+  });
+
+  it('narrow error and blocked notices at 320px stay readable and actionable without empty transport space or overflow', () => {
+    const expectNoticeLayout = (label, { actionSelector }) => {
+      cy.window().should((win) => {
+        const doc = win.document;
+        const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+        const track = doc.querySelector('.transport-track').getBoundingClientRect();
+        const meta = doc.querySelector('.transport-meta').getBoundingClientRect();
+        const controls = doc.querySelector('.transport-controls').getBoundingClientRect();
+        const notice = doc.querySelector('[data-notice]');
+        const noticeRect = notice.getBoundingClientRect();
+        const text = doc.querySelector('[data-status-text]');
+        const textRect = text.getBoundingClientRect();
+        const progress = doc.querySelector('.transport-progress').getBoundingClientRect();
+        expect(notice.hidden, `${label}: notice visible`).to.eq(false);
+        expect(text.textContent.length, `${label}: notice text non-empty`).to.be.gt(0);
+        expect(text.scrollWidth, `${label}: notice text wraps`).to.be.lte(text.clientWidth + 1);
+        expect(textRect.left, `${label}: notice text inside viewport (left)`).to.be.gte(-1);
+        expect(textRect.right, `${label}: notice text inside viewport (right)`).to.be.lte(
+          win.innerWidth + 1,
+        );
+        expect(textRect.height, `${label}: notice text readable height`).to.be.gt(20);
+        expect(noticeRect.right, `${label}: notice inside viewport`).to.be.lte(win.innerWidth + 1);
+        expect(progress.top - noticeRect.bottom, `${label}: no empty gap after notice`)
+          .to.be.gte(-1)
+          .and.lte(20);
+        // The track box stays content-sized in the face of long notices.
+        expect(track.height, `${label}: track still content-sized`).to.be.closeTo(
+          meta.height,
+          2,
+        );
+        expect(controls.top - track.bottom, `${label}: compact gap above controls`)
+          .to.be.gte(-1)
+          .and.lte(12);
+        expect(doc.documentElement.scrollWidth, `${label}: no horizontal overflow`).to.be.lte(
+          win.innerWidth + 1,
+        );
+        expect(transport.bottom, `${label}: transport anchored`).to.be.closeTo(
+          win.innerHeight,
+          1,
+        );
+        const play = doc.querySelector('[data-play-toggle]').getBoundingClientRect();
+        expect(play.width, `${label}: play control usable width`).to.be.gte(44);
+        expect(play.height, `${label}: play control usable height`).to.be.gte(44);
+        expect(play.top, `${label}: play control inside viewport (top)`).to.be.gte(
+          transport.top - 1,
+        );
+        expect(play.bottom, `${label}: play control inside viewport (bottom)`).to.be.lte(
+          win.innerHeight + 1,
+        );
+        if (actionSelector) {
+          const action = doc.querySelector(actionSelector);
+          expect(action.hidden, `${label}: recovery action visible`).to.eq(false);
+          const actionRect = action.getBoundingClientRect();
+          expect(actionRect.height, `${label}: recovery action touch height`).to.be.gte(44);
+          expect(actionRect.width, `${label}: recovery action touch width`).to.be.gte(44);
+          expect(actionRect.left, `${label}: recovery action inside viewport (left)`).to.be.gte(-1);
+          expect(actionRect.right, `${label}: recovery action inside viewport (right)`).to.be.lte(
+            win.innerWidth + 1,
+          );
+          expect(actionRect.top, `${label}: recovery action inside viewport (top)`).to.be.gte(
+            transport.top - 1,
+          );
+          expect(actionRect.bottom, `${label}: recovery action inside viewport (bottom)`).to.be.lte(
+            win.innerHeight + 1,
+          );
+        }
+      });
+    };
+
+    cy.then(() => {
+      flags.albums = ['synthetic-long-list', 'synthetic-a'];
+      flags.failLongTrack30 = true;
+    });
+    cy.viewport(320, 568);
+    cy.visit('/ousgroup/?album=synthetic-long-list');
+    expectAlbumReady();
+    cy.get('[data-player]').should(($player) => {
+      expect($player.get(0).getBoundingClientRect().height, 'normal transport budget')
+        .to.be.lte(180);
+    });
+
+    cy.get('[data-track-index="29"]').scrollIntoView();
+    cy.get('[data-track-index="29"]').click();
+    cy.get('[data-status-text]').should(($text) => {
+      expect($text.text().trim(), 'media error message').to.match(/Nie udało się odtworzyć pliku/);
+    });
+    cy.get('[data-retry]').should('be.visible');
+    expectNoticeLayout('320x568 error', { actionSelector: '[data-retry]' });
+    cy.viewport(320, 480);
+    expectNoticeLayout('320x480 error', { actionSelector: '[data-retry]' });
+    // The page above the error transport remains navigable at 320x480.
+    cy.scrollTo('top');
+    cy.window().should((win) => {
+      const doc = win.document;
+      const title = doc.querySelector('.album-title').getBoundingClientRect();
+      const transport = doc.querySelector('[data-player]').getBoundingClientRect();
+      expect(win.scrollY, '320x480 error: scrolled to top').to.be.lte(1);
+      expect(title.height, '320x480 error: album heading visible height').to.be.gt(0);
+      expect(title.top, '320x480 error: album heading starts in viewport').to.be.gte(-1);
+      expect(title.bottom, '320x480 error: album heading clears transport').to.be.lte(
+        transport.top - 1,
+      );
+      expect(doc.documentElement.scrollHeight > win.innerHeight, '320x480 error: page scrollable')
+        .to.eq(true);
+    });
+
+    cy.then(() => {
+      flags.failLongTrack30 = false;
+    });
+    cy.get('[data-retry]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
+    cy.get('[data-play-toggle]').click();
+    expectPaused('/albums/synthetic-long-list/audio/30.m4a');
+
+    // Blocked autoplay guidance goes through the same compact transport and
+    // keeps the play control actionable.
+    cy.viewport(320, 568);
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) return;
+      proto.__blockedPlayOrig = proto.play;
+      proto.play = function blockedPlay() {
+        const failure = new win.Error('blocked by test');
+        failure.name = 'NotAllowedError';
+        return win.Promise.reject(failure);
+      };
+    });
+    cy.get('[data-play-toggle]').click();
+    cy.get('[data-player]').should('have.attr', 'data-status', 'blocked');
+    cy.get('[data-status-text]').should('contain.text', 'zablokowała odtwarzanie');
+    expectNoticeLayout('320x568 blocked', { actionSelector: null });
+    cy.window().then((win) => {
+      const proto = win.HTMLMediaElement.prototype;
+      if (proto.__blockedPlayOrig) {
+        proto.play = proto.__blockedPlayOrig;
+        delete proto.__blockedPlayOrig;
+      }
+    });
+    cy.get('[data-play-toggle]').click();
+    expectPlaying('/albums/synthetic-long-list/audio/30.m4a');
   });
 
   it('catalog reserves no transport bottom space and returning restores scroll and focus to the originating cover', () => {

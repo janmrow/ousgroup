@@ -39,7 +39,7 @@ tools/
   verify-catalog.mjs           # npm run verify:catalog (FFmpeg-free)
   verify-audio.mjs             # npm run verify:audio (FFmpeg/ffprobe)
   version-assets.mjs           # npm run version:assets (release token stamp/check)
-  smoke-production.mjs         # post-deploy GitHub Pages smoke (Playwright Chromium)
+  smoke-production.mjs         # post-deploy GitHub Pages smoke (Playwright Chromium + GET Range audio)
   encode-audio.mjs             # AAC encode + bounded uniform gain search
   artwork.mjs                  # WebP derivatives (FFmpeg/libwebp)
   import-album.mjs             # npm run import:album
@@ -244,7 +244,11 @@ link.
   a minimal `Wszystkie albumy` back link. Track selection, previous/next, seek,
   retry, automatic progression, ended replay and Media Session stay inside the
   active album; stale play promises, media events, load attempts and seek
-  previews are guarded by generation/tokens.
+  previews are guarded by generation/tokens. From `error` or `blocked` on a
+  non-first track, Previous/Next switch to the adjacent track immediately
+  paused without autoplay and clear the obsolete failure/state; Previous on the
+  first track is a safe no-op while explicit retry/resume stays available.
+  Healthy Previous keeps the three-second restart-current-track rule.
 - Returning to the catalog stops playback, pauses and clears the audio source,
   invalidates pending play/seek/artwork work, clears stale Media Session metadata
   and announcements, closes seek previews and resets the theme. Volume/muted
@@ -285,7 +289,11 @@ link.
   a compact two-rem title so the album metadata line stays clear of the
   transport at scroll top, while the full artwork and touch controls remain
   reachable without requiring the whole intro above the fold. Original aspect
-  ratio is preserved without cropping.
+  ratio is preserved without cropping. At or below 340 px wide the fixed
+  transport stacks metadata above its controls with a content-sized metadata
+  block (about 152 px tall at 320×568 for normal one-line titles; no flex-basis
+  empty column), while error/blocked notices remain readable and actionable
+  without horizontal overflow or overlapping controls.
 
 ## Compatibility and limitations
 
@@ -306,16 +314,26 @@ entry and transitive `player.js` import; regenerate it with
 `npm run version:assets` after changing `app.js`, `player.js` or `styles.css`.
 Metadata requests use a bounded ~15s overall catalog deadline, and an inline
 bootstrap fallback plus missing-DOM validation keep failures actionable instead
-of leaving the loading screen indefinitely. GitHub Pages controls production
-cache headers; the local server sends `Cache-Control: no-cache` for development
-only.
+of leaving the loading screen indefinitely. The fallback watchdog stays armed
+until both the application and its stylesheet have settled, and if the timeout
+fires before `<body>` exists it applies the error UI when the body arrives, so
+a stalled stylesheet still produces an actionable reloadable error. Once that
+failure is terminal, an already initialized app is shut down: rendering,
+lifecycle sync, routing, playback controls and registered Media Session
+handlers stay inert, active audio stops and stale Media Session metadata is
+cleared; releasing the stylesheet or completing pending metadata cannot clear
+the fallback, and only the explicit retry reload recovers. GitHub
+Pages controls production cache headers; the local server sends
+`Cache-Control: no-cache` for development only.
 
 ## Local development
 
 Requires Node.js 24 and npm. Run `npm ci`, then `npm start`, and open
-<http://127.0.0.1:4173/ousgroup/>. FFmpeg is not required for development, tests
-or playback; only album media tools (`import:album`, `verify:audio`, optional
-`tools/encode-audio.mjs`/`tools/verify-audio.mjs`) invoke it. The local server
+<http://127.0.0.1:4173/ousgroup/>. FFmpeg is not required for `npm test`,
+local public playback or the local server; the album media tools
+(`import:album`, `verify:audio`, optional `tools/encode-audio.mjs`/
+`tools/verify-audio.mjs`) and the separate real-FFmpeg integration suite
+(`npm run test:integration`) invoke it. The local server
 serves only `site/` under `/ousgroup/`, supports HTTP Range (`206`/`Content-Range`,
 `416` for invalid ranges), rejects dot-prefixed/hidden segments and path traversal,
 and serves `.m4a` as `audio/mp4`, `.webp` as `image/webp` and `.json` as
@@ -400,7 +418,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
+Current published tree: 60 files, 171,466,421 bytes (171.5 MB decimal; 21.4% of
 the 800 MB warning threshold, 17.1% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -412,22 +430,31 @@ Playwright mobile bootstrap suite (`tests/mobile/bootstrap.test.mjs`, Chromium
 and WebKit). `npm run test:unit`, `npm run test:mobile`, `npm run test:e2e`
 (expects port 4173) and `npm run test:integration` also exist. The integration
 suite uses real FFmpeg on small synthetic lossless inputs and is separate so
-normal development/CI remains independent of FFmpeg. Playwright browser binaries
-are installed in CI with `npx playwright install --with-deps chromium webkit`.
+`npm test` stays independent of FFmpeg. Local developers run the same real
+integration suite by installing FFmpeg/FFprobe (`ffmpeg -version` and
+`ffprobe -version`) and running `npm run test:integration`; it skips with an
+explicit missing-tool reason locally, while CI sets `REQUIRE_FFMPEG=1` so a
+missing tool fails the required check. Playwright browser binaries are installed
+in CI with `npx playwright install --with-deps chromium webkit`.
 
-- Unit tests (126 tests) cover metadata/schema/path/date/size validation,
+- Unit tests (139 tests) cover metadata/schema/path/date/size validation,
   catalog/filesystem consistency, an independent `nwp` release regression
   (membership, artist/title/year 2016, 33 tracks, `Mantua` bonus, front/back
   artwork, reused file-integrity checks plus in-memory removal/year-mutation and
   third-release proofs), FFmpeg-free tool helpers, album-relative URL
-  resolution, player stale-event/race guarantees, lazy loading, volume
-  preservation, catalog/album switch unit fixtures, migration byte
+  resolution, player failure-recovery semantics (Previous/Next from
+  error/blocked, failed first track no-op, healthy three-second threshold and
+  stale promise/event guards), player stale-event/race guarantees, lazy loading,
+  volume preservation, catalog/album switch unit fixtures, migration byte
   identity/checksum evidence, boot markup for catalog/album views and the single
   relocatable notice, asset release-token consistency, bootstrap markup,
-  server MIME/range/traversal and legacy-format isolation, and importer
+  deterministic production audio Range-probe coverage against a local HTTP
+  server (valid 206, HTTP 200 full-response cancellation, MIME/Range header and
+  truncated/oversized body failures, explicit timeouts), server
+  MIME/range/traversal and legacy-format isolation, and importer
   orchestration/rollback via fake subprocesses (orchestration evidence only —
   never claimed as proof of real AAC encoding).
-- Cypress E2E (67 tests in Electron/Chromium) plays real AAC audio and covers
+- Cypress E2E (72 tests in Electron/Chromium) plays real AAC audio and covers
   bootstrap hardening (HTTP/module/init failures, stale-release HTML/DOM
   mismatch, bounded request/body timeouts on a shared catalog deadline, invalid
   manifest JSON and retry recovery), alongside the existing full single-album
@@ -441,22 +468,32 @@ are installed in CI with `npx playwright install --with-deps chromium webkit`.
   single-album shortcut, idle-on-open, leave-during-playback reset/late-play/
   seek-preview guards, volume/mute retention, theme reset/default, delayed/
   failed catalog, manifest and artwork recovery with focus, scroll restoration,
-  long-text/320px layout, and a 390×844 long-list playback-recovery regression
-  asserting real viewport bounds for late-track 404 error/retry, blocked
-  guidance and ended/replay with the transport before any control click or
-  scroll-into-view), plus an unstubbed real-catalog smoke that enumerates
-  `site/catalog.json` dynamically, checks loaded front covers and captions,
-  plays track 01 of every published album on its canonical M4A, asserts complete
-  covers above the transport with manifest proportions at 1280×720 and 320×568,
-  and checks short landscape 568×320 and 1024×360 covers (width floor ≥120 px,
-  natural aspect, album metadata clear above the transport at scroll top,
-  reachable full artwork/first row/play control, no overflow) with portrait
-  resize restore on both releases.
+  long-text/320px layout, narrow transport content-sizing and 180 px normal
+  budget at 320×568 plus long-title/notice error and blocked states at 320×480
+  and breakpoint boundaries, Media Session registered action handlers exercised
+  through a controlled browser test double including catalog inertness, active
+  album retargeting, final-track non-wrap and unsupported actions/setters, and a
+  390×844 long-list playback-recovery regression asserting real viewport bounds
+  for late-track 404 error/retry, blocked guidance and ended/replay with the
+  transport before any control click or scroll-into-view), plus an unstubbed
+  real-catalog smoke that enumerates `site/catalog.json` dynamically, checks
+  loaded front covers and captions, plays track 01 of every published album on
+  its canonical M4A, asserts complete covers above the transport with manifest
+  proportions at 1280×720 and 320×568, and checks short landscape 568×320 and
+  1024×360 covers (width floor ≥120 px, natural aspect, album metadata clear
+  above the transport at scroll top, reachable full artwork/first row/play
+  control, no overflow) with portrait resize restore on both releases.
 - `tests/mobile/bootstrap.test.mjs` (Playwright, mobile Chromium and WebKit)
   covers successful mobile initialization, module-load failure recovery,
-  hanging catalog response bodies and hanging stylesheets timing out with retry
-  recovery, sibling manifest cancellation on failure, and a returning user with
-  a warmed browser cache across two application releases.
+  hanging catalog response bodies and hanging stylesheets timing out into a
+  persistent terminal fallback verified with real retry clicks (including a
+  timeout firing before `<body>` arrives, an empty body finishing while
+  DOMContentLoaded is blocked, and stylesheet release not clearing the error),
+  failed stylesheets not causing a false watchdog timeout after the app settles,
+  WebKit terminal-failure isolation over lifecycle events, routing, Media
+  Session actions, stylesheet release and pending manifest completion after a
+  direct album initializes, sibling manifest cancellation on failure, and a
+  returning user with a warmed browser cache across two application releases.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
@@ -475,32 +512,57 @@ its low-bitrate warnings should be included in that listening review.
 
 ## Deployment
 
-`.github/workflows/pages.yml` runs `npm ci`, installs Playwright Chromium and
-WebKit browsers, then runs `npm run verify:catalog` and `npm test` on pull
-requests to `main` and pushes to `main` with `contents: read`. On a successful
-push to `main` it uploads the tested `site/` directory with
-`actions/upload-pages-artifact@v5`; a separate `deploy` job with `pages: write`
-and `id-token: write` deploys with `actions/deploy-pages@v5`. Failure screenshots
-are kept as a 7-day artifact only on failure.
+`.github/workflows/pages.yml` runs `npm ci`, ensures FFmpeg and FFprobe are
+available (installing Ubuntu's `ffmpeg` package only if the runner lacks them),
+installs Playwright Chromium and WebKit browsers, then runs
+`npm run verify:catalog`, `REQUIRE_FFMPEG=1 npm run test:integration` and
+`npm test` on pull requests to `main` and pushes to `main` with
+`contents: read`. The integration step fails closed if the tools are missing
+rather than accepting a skip. On a successful push to `main` it uploads the
+tested `site/` directory with `actions/upload-pages-artifact@v5`; a separate
+`deploy` job with `pages: write` and `id-token: write` deploys with
+`actions/deploy-pages@v5`. Failure screenshots are kept as a 7-day artifact only
+on failure.
 
 Pre-deployment gates run on every PR/push. After the deploy job completes, the
 post-deployment `production-smoke` job runs `node tools/smoke-production.mjs`
 against the deployed GitHub Pages URL with mobile Chromium, checking that the
 catalog becomes available, loading resolves, critical resources return 200, the
-catalog/album metadata loads and no fatal initialization errors occur. A manual
-post-deploy check can use <https://janmrow.github.io/ousgroup/> and minimal asset headers/ranges:
+catalog/album metadata loads and no fatal initialization errors occur. For
+every album discovered dynamically from the deployed `catalog.json` and its
+deployed `album.json`, it also sends a bounded GET request with
+`Range: bytes=0-99` to that album's manifest-derived audio track and verifies
+HTTP `206`, valid `Content-Range` for the requested interval with a valid total
+size, `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and a 100-byte body;
+unexpected/full responses are cancelled or aborted before consuming the complete
+audio asset.
+
+Production smoke verification checks the deployed environment and GitHub Pages
+Range/MIME behavior; it is not proof that an unmerged candidate branch is
+deployed, and the task/feature branch must not be deployed merely to test
+candidate changes. Candidate-code verification is local (and CI on the PR):
+`npm run verify:catalog`, `npm test`, `npm run test:integration` and, where
+FFmpeg is available, `npm run verify:audio`. Production smoke runs only after a
+merged `main` push deploys.
+
+A manual post-deploy check can use <https://janmrow.github.io/ousgroup/> and
+GET-based Range verification (HEAD may ignore `Range` on GitHub Pages):
 
 ```sh
 curl -sI https://janmrow.github.io/ousgroup/catalog.json
 curl -sI https://janmrow.github.io/ousgroup/albums/19-22/album.json
 curl -sI https://janmrow.github.io/ousgroup/albums/19-22/audio/01.m4a
-curl -sI -H 'Range: bytes=0-99' https://janmrow.github.io/ousgroup/albums/19-22/audio/01.m4a
+curl -sS -D - -o /dev/null \
+  -H 'Range: bytes=0-99' \
+  https://janmrow.github.io/ousgroup/albums/19-22/audio/01.m4a
 ```
 
 Expect `200` with JSON content types for the metadata; `200` with
 `Content-Type: audio/mp4`, `Accept-Ranges: bytes` and length `3706642` for the
-first audio request; and `206` with `Content-Range: bytes 0-99/3706642`,
-`Content-Length: 100` for the range request. In the browser network panel,
+first audio HEAD request; and for the GET range request `206` with
+`Content-Type: audio/mp4`, `Accept-Ranges: bytes`,
+`Content-Range: bytes 0-99/3706642` and `Content-Length: 100`. The audio total
+is read from the response/contract, not hardcoded in the smoke. In the browser network panel,
 `/ousgroup/` should show the catalog with only front-cover image requests and no
 audio requests until a play gesture; opening `?album=19-22` or `?album=nwp`
 directly should request only that album's front artwork; playback should request

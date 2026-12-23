@@ -31,11 +31,23 @@ function toolAvailable(name) {
 const hasFfmpeg = toolAvailable('ffmpeg');
 const hasFfprobe = toolAvailable('ffprobe');
 
+function skipMissingTools(t, missing, message) {
+  if (!missing) return false;
+  if (process.env.REQUIRE_FFMPEG === '1') {
+    assert.fail(`REQUIRE_FFMPEG=1 but FFmpeg is unavailable: ${message}`);
+  }
+  t.skip(message);
+  return true;
+}
+
 test('real import: hot/quiet/silence/quiet-tone synthetic sources encode with bounded uniform gain, verify and publish end to end', (t) => {
-  if (!hasFfmpeg || !hasFfprobe) {
-    t.skip(
+  if (
+    skipMissingTools(
+      t,
+      !hasFfmpeg || !hasFfprobe,
       `ffmpeg/ffprobe not available (ffmpeg=${hasFfmpeg}, ffprobe=${hasFfprobe}); install FFmpeg to run the real-encoding integration test — unit orchestration tests use the fake toolchain instead`,
-    );
+    )
+  ) {
     return;
   }
 
@@ -191,8 +203,7 @@ test('real import: hot/quiet/silence/quiet-tone synthetic sources encode with bo
 });
 
 test('real True Peak measurement fails closed on a corrupt audio file', (t) => {
-  if (!hasFfmpeg) {
-    t.skip(`ffmpeg not available (ffmpeg=${hasFfmpeg}); install FFmpeg to run the real measurement failure test`);
+  if (skipMissingTools(t, !hasFfmpeg, `ffmpeg not available (ffmpeg=${hasFfmpeg}); install FFmpeg to run the real measurement failure test`)) {
     return;
   }
   const root = mkdtempSync(join(tmpdir(), 'ousgroup-integration-corrupt-'));
@@ -206,10 +217,13 @@ test('real True Peak measurement fails closed on a corrupt audio file', (t) => {
 });
 
 test('real import rejects a mono WAV source with site/reports/source byte-identical and no staging', (t) => {
-  if (!hasFfmpeg || !hasFfprobe) {
-    t.skip(
+  if (
+    skipMissingTools(
+      t,
+      !hasFfmpeg || !hasFfprobe,
       `ffmpeg/ffprobe not available (ffmpeg=${hasFfmpeg}, ffprobe=${hasFfprobe}); install FFmpeg to run the real-encoding integration test — unit orchestration tests use the fake toolchain instead`,
-    );
+    )
+  ) {
     return;
   }
 

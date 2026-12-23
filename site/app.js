@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=5a26eda487ba';
+import { createPlayer } from './player.js?v=2c420d9d7f67';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -42,6 +42,7 @@ const muteButton = document.querySelector('[data-mute]');
 const BOOTSTRAP_ERROR_MESSAGE =
   'Nie udało się wczytać albumów. Odśwież stronę i spróbuj ponownie.';
 const REQUEST_TIMEOUT_MS = 15000;
+const bootstrapFailed = () => Boolean(globalThis.OusGroupBootstrap?.failed);
 
 const requiredElements = {
   audio,
@@ -449,6 +450,7 @@ let mediaSessionReady = false;
 let pendingAlbumAnnouncement = null;
 let loadToken = 0;
 let activeLoadController = null;
+let applicationStopped = false;
 let lastTransportHeight = 0;
 let lastTransportClearance = 0;
 let transportHeightFrame = 0;
@@ -594,6 +596,38 @@ function showLoadError(error) {
   document.title = 'OusGroup';
   descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
   scheduleTransportHeight();
+}
+
+function stopApplicationForBootstrapFailure() {
+  if (applicationStopped || !bootstrapFailed()) return;
+  applicationStopped = true;
+  setView('failed');
+  preview = null;
+  pointerGesture = null;
+  albumGeneration += 1;
+  coverRequestToken += 1;
+  transportArtRequestToken += 1;
+  if (player) {
+    player.destroy();
+    player = null;
+  }
+  currentAlbum = null;
+  try {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  } catch {
+    // Audio teardown is best-effort; the fallback notice stays authoritative.
+  }
+  clearMediaSession();
+  lastLiveKey = '';
+  pendingAlbumAnnouncement = null;
+  setTransportDisabled(true);
+  restartButton.hidden = true;
+  skipLink.hidden = true;
+  resetTheme();
+  document.title = 'OusGroup';
+  descriptionMeta.setAttribute('content', CATALOG_DESCRIPTION);
 }
 
 function buildTrackRow(index, track) {
@@ -1181,20 +1215,21 @@ function startExperience(entries) {
 }
 
 function openAlbumFromCatalog(album, { push = true, focusHeading = true } = {}) {
-  if (!album) return;
+  if (!album || bootstrapFailed()) return;
   if (view === 'catalog') catalogScrollY = window.scrollY;
   if (push) window.history.pushState({ album: album.id }, '', `?album=${encodeURIComponent(album.id)}`);
   enterAlbum(album, { focusHeading });
 }
 
 function returnToCatalog({ push = true, focusAlbumId = null } = {}) {
+  if (bootstrapFailed()) return;
   const originId = focusAlbumId ?? currentAlbum?.id ?? lastAlbumId;
   if (push) window.history.pushState({ album: null }, '', './');
   showCatalog({ focusAlbumId: originId, restoreFocus: true });
 }
 
 function handleRoute({ pop = false } = {}) {
-  if (!albums.length) return;
+  if (bootstrapFailed() || !albums.length) return;
   const route = parseRoute(albums);
   if (route.kind === 'album') {
     if (view === 'album' && currentAlbum?.id === route.album.id) return;
@@ -1215,6 +1250,7 @@ function handleRoute({ pop = false } = {}) {
 }
 
 async function loadCatalog() {
+  if (bootstrapFailed()) return;
   const token = ++loadToken;
   activeLoadController?.abort();
   const controller = new AbortController();
@@ -1224,14 +1260,14 @@ async function loadCatalog() {
   globalThis.OusGroupBootstrap?.ready();
   try {
     const entries = await loadAlbums(controller.signal);
-    if (token !== loadToken) return;
+    if (token !== loadToken || bootstrapFailed()) return;
     const route = startExperience(entries);
     if (hadNoticeFocus) {
       if (route.kind === 'album') playButton.focus({ preventScroll: true });
       else focusCatalogLink(null);
     }
   } catch (error) {
-    if (token !== loadToken) return;
+    if (token !== loadToken || bootstrapFailed()) return;
     showLoadError(error);
     if (hadNoticeFocus) retryButton.focus({ preventScroll: true });
   } finally {
@@ -1342,6 +1378,11 @@ function cancelSeekPreview() {
 }
 
 function initializeApplication() {
+  window.addEventListener('ousgroup-bootstrap-failed', stopApplicationForBootstrapFailure);
+  if (bootstrapFailed()) {
+    stopApplicationForBootstrapFailure();
+    return;
+  }
   seekInput.addEventListener('pointerdown', (event) => {
     if (!player || seekInput.disabled) return;
     if (event.isPrimary === false) return;
@@ -1475,6 +1516,7 @@ function initializeApplication() {
   prevButton.addEventListener('click', () => player?.previous());
   nextButton.addEventListener('click', () => player?.next());
   retryButton.addEventListener('click', () => {
+    if (bootstrapFailed()) return;
     if (view === 'album' && currentAlbum && player) player.retry();
     else void loadCatalog();
   });
