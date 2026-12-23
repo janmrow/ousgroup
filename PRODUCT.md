@@ -50,6 +50,10 @@ then identify its artist, title, artwork and tracklist.
   releases; metadata fetches share a bounded ~15s catalog deadline, and an
   inline bootstrap fallback plus required-DOM validation show an actionable
   reloadable error (never infinite loading) when assets or initialization fail.
+  The fallback watchdog remains active until the application and stylesheet
+  settle, and if its timeout fires before the body exists it renders the error
+  as soon as the body arrives, so a stalled stylesheet still yields an
+  actionable reloadable error.
 - With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog
   (`Albumy`) in catalog order: one native link (`?album=<id>`) per release
   covers an uncropped front-cover image with responsive `srcset`/`sizes` from
@@ -87,7 +91,13 @@ then identify its artist, title, artwork and tracklist.
   playback; same-view anchors and focus changes do not interrupt playback.
   Stale audio events, play() promises, seek previews and load attempts are
   guarded; track selection, previous/next, automatic progression, ended replay,
-  seeking, retry and Media Session stay within the active album. Track-level
+  seeking, retry and Media Session stay within the active album. From an
+  `error` or `blocked` state on a non-first track, Previous immediately selects
+  the preceding track paused without autoplay and clears the obsolete failure;
+  Next follows the same paused recovery to the following track, and Previous on
+  the first track is a safe no-op while explicit retry/resume remains available.
+  Healthy Previous keeps the three-second restart-current-track rule.
+  Track-level
   artwork load failure keeps a surface box with the supplied alt text and never
   shows a previous album's cover; catalog cover failure keeps the caption link
   readable and usable with the alt text fallback.
@@ -186,7 +196,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,462,384 bytes (171.5 MB decimal; 21.4% of
+  published site tree is 60 files, 171,464,727 bytes (171.5 MB decimal; 21.4% of
   the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
@@ -202,6 +212,11 @@ then identify its artist, title, artwork and tracklist.
   width bounded by the available column, and short landscape viewports relax the
   desktop sticky intro and compact the title so album metadata stays clear of
   the transport while the natural-proportion artwork scrolls into view.
+  At or below 340 CSS px the fixed transport stacks metadata above controls
+  with a content-sized metadata row instead of a vertical flex-basis gap (about
+  152 px tall at 320×568 for normal one-line titles); error and blocked notices
+  stay readable and actionable without horizontal overflow or overlapping
+  controls.
   Responsive `sizes` mirrors that width formula. The UI remains Polish,
   mobile-first, keyboard accessible with visible focus and a live status region.
 
