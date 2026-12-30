@@ -114,6 +114,13 @@ describe('real catalog smoke (unstubbed)', () => {
     cy.get('[data-player]').should('be.hidden');
     cy.title().should('eq', 'OusGroup');
     expectDefaultTheme();
+    cy.get('[data-catalog-view] h1').should('contain.text', 'OusGroup');
+    cy.get('[data-catalog-view]').should(($view) => {
+      const headings = [...$view.get(0).querySelectorAll('h1, h2, h3')].map((el) =>
+        el.textContent.replace(/\s+/g, ' ').trim(),
+      );
+      expect(headings, 'catalog headings').to.include('Dyskografia');
+    });
 
     // Order, destinations, captions and loaded front covers follow
     // catalog.json + each validated album.json exactly.
@@ -130,6 +137,8 @@ describe('real catalog smoke (unstubbed)', () => {
         expect(el.getAttribute('href'), `${id}: href`).to.eq(`?album=${id}`);
         expect(text, `${id}: artist caption`).to.include(manifest.artist);
         expect(text, `${id}: title caption`).to.include(manifest.title);
+        expect(text, `${id}: track-count caption`).to.include(String(manifest.tracks.length)).and.match(/utwór|utwory|utworów/);
+        expect(text, `${id}: open affordance caption`).to.include('Otwórz album');
         if (manifest.releaseDate) {
           expect(text, `${id}: year caption`).to.include(manifest.releaseDate.slice(0, 4));
         }
@@ -187,6 +196,23 @@ describe('real catalog smoke (unstubbed)', () => {
       );
     }
 
+    // Catalog back artwork is present but unloaded on entry (no src, front
+    // side) exactly for albums whose manifest carries a back; albums
+    // without one get no back element.
+    for (const id of realIds) {
+      const back = realManifests[id].artwork.back;
+      const link = `[data-catalog-link][data-album-id="${id}"]`;
+      if (back) {
+        cy.get(`${link} [data-catalog-back]`).should(($img) => {
+          expect($img.attr('src'), `${id}: catalog back has no src before hover/toggle`).to.not.exist;
+          expect($img.prop('naturalWidth'), `${id}: catalog back not loaded on entry`).to.eq(0);
+        });
+        cy.get(`${link} .catalog-cover`).should('have.attr', 'data-artwork-side', 'front');
+      } else {
+        cy.get(`${link} [data-catalog-back]`).should('not.exist');
+      }
+    }
+
     // Only front-cover artwork may load on the catalog: never a back cover.
     cy.get('@realArtwork.all').should((interceptions) => {
       for (const interception of interceptions) {
@@ -209,7 +235,11 @@ describe('real catalog smoke (unstubbed)', () => {
     // canonical track 01 M4A, pause, then return via the back link.
     for (const id of realIds) {
       const manifest = realManifests[id];
-      cy.get(`[data-catalog-link][data-album-id="${id}"]`).click();
+      // DOM click avoids Cypress's synthetic mouse hover, which on a
+      // hover-capable pointer legitimately previews the catalog back cover.
+      cy.get(`[data-catalog-link][data-album-id="${id}"]`).then(($link) => {
+        $link.get(0).click();
+      });
       cy.get('[data-album-view]').should('be.visible');
       cy.get('[data-artist]').should('have.text', manifest.artist);
       cy.get('[data-album-title]').should('have.text', manifest.title);
@@ -231,6 +261,43 @@ describe('real catalog smoke (unstubbed)', () => {
         expect($audio.prop('paused'), `${id}: idle on entry`).to.eq(true);
         expect($audio.prop('src'), `${id}: no source on entry`).to.eq('');
       });
+
+      // Direct album entry must not download the back; the toggle (only
+      // when the manifest has one) loads it on demand at manifest size,
+      // flips side/label, and returns to front.
+      const manifestBack = manifest.artwork.back;
+      if (manifestBack) {
+        cy.get('@realArtwork.all').should((interceptions) => {
+          for (const interception of interceptions) {
+            expect(
+              interception.request.url,
+              `${id}: no back download on album entry before toggle`,
+            ).to.not.include(`/${id}/${manifestBack.src}`);
+          }
+        });
+        cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
+        cy.get('[data-artwork-toggle]')
+          .should('be.visible')
+          .and('have.attr', 'aria-label', 'Pokaż tylną okładkę');
+        cy.get('[data-cover-back]').should(($img) => {
+          expect($img.attr('src'), `${id}: album back has no src before toggle`).to.not.exist;
+        });
+        cy.get('[data-artwork-toggle]').click();
+        cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'back');
+        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Pokaż przednią okładkę');
+        cy.get('[data-cover-back]').should(($img) => {
+          const el = $img.get(0);
+          expect(el.complete, `${id}: back complete after toggle`).to.eq(true);
+          expect(el.naturalWidth, `${id}: back natural width matches manifest`).to.eq(manifestBack.width);
+          expect(el.naturalHeight, `${id}: back natural height matches manifest`).to.eq(manifestBack.height);
+          expect(el.ownerDocument.defaultView.getComputedStyle(el).objectFit, `${id}: back object-fit`).to.eq('contain');
+        });
+        cy.get('[data-artwork-toggle]').click();
+        cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
+        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Pokaż tylną okładkę');
+      } else {
+        cy.get('[data-artwork-toggle]').should('not.be.visible');
+      }
 
       cy.get('[data-play-toggle]').click();
       expectPlaying(`${albumPath(id)}/audio/01.m4a`);
@@ -341,6 +408,26 @@ describe('real catalog smoke (unstubbed)', () => {
           expect(meta.top, `${id} ${viewportLabel}: album meta top inside viewport`).to.be.gte(0);
           expect(meta.bottom, `${id} ${viewportLabel}: album meta fully above transport`).to.be.lte(
             transport.top - 4,
+          );
+          const stage = doc.querySelector('[data-cover-stage]').getBoundingClientRect();
+          expect(stage.top, `${id} ${viewportLabel}: cover stage top inside viewport`).to.be.gte(0);
+          expect(
+            stage.bottom,
+            `${id} ${viewportLabel}: complete cover stage clear above transport at scroll top`,
+          ).to.be.lte(transport.top - 4);
+          const toggle = doc.querySelector('[data-artwork-toggle]');
+          expect(toggle.hidden, `${id} ${viewportLabel}: artwork toggle available`).to.eq(false);
+          const toggleRect = toggle.getBoundingClientRect();
+          expect(toggleRect.width, `${id} ${viewportLabel}: artwork toggle touch width`).to.be.gte(44);
+          expect(toggleRect.height, `${id} ${viewportLabel}: artwork toggle touch height`).to.be.gte(44);
+          expect(toggleRect.top, `${id} ${viewportLabel}: artwork toggle top inside viewport`).to.be.gte(0);
+          expect(
+            toggleRect.bottom,
+            `${id} ${viewportLabel}: artwork toggle clear above transport at scroll top`,
+          ).to.be.lte(transport.top - 4);
+          expect(toggleRect.left, `${id} ${viewportLabel}: artwork toggle inside viewport`).to.be.gte(0);
+          expect(toggleRect.right, `${id} ${viewportLabel}: artwork toggle inside viewport (right)`).to.be.lte(
+            win.innerWidth + 1,
           );
         });
       };

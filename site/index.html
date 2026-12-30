@@ -203,8 +203,8 @@
       }
     </style>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="stylesheet" href="styles.css?v=2c420d9d7f67">
-    <script type="module" src="app.js?v=2c420d9d7f67"></script>
+    <link rel="stylesheet" href="styles.css?v=c92daba06599">
+    <script type="module" src="app.js?v=c92daba06599"></script>
   </head>
   <body>
     <a class="skip-link" href="#play-toggle" hidden>Przejdź do odtwarzacza</a>
@@ -224,8 +224,16 @@
       <p class="sr-only" data-live role="status" aria-live="polite" aria-atomic="true"></p>
 
       <main class="catalog" data-catalog-view hidden aria-labelledby="catalog-heading">
-        <h1 id="catalog-heading" class="catalog-title">Albumy</h1>
-        <ul class="catalog-list" data-catalog-list></ul>
+        <header class="catalog-header">
+          <h1 id="catalog-heading" class="catalog-title">OusGroup</h1>
+        </header>
+        <section class="discography" aria-labelledby="discography-heading">
+          <div class="discography-header">
+            <h2 id="discography-heading" class="discography-heading">Dyskografia</h2>
+            <p class="discography-count" data-catalog-count></p>
+          </div>
+          <ul class="catalog-list" data-catalog-list></ul>
+        </section>
       </main>
 
       <main class="layout" data-album-view hidden>
@@ -242,8 +250,26 @@
           </header>
 
           <figure class="cover" data-cover-figure>
-            <img data-cover alt="">
-            <span class="cover-fallback" data-cover-fallback hidden></span>
+            <div class="cover-stage" data-cover-stage data-artwork-side="front">
+              <span class="cover-fallback" data-cover-fallback hidden></span>
+              <img data-cover alt="">
+              <img class="cover-back" data-cover-back alt="" aria-hidden="true">
+            </div>
+            <button
+              type="button"
+              class="artwork-toggle"
+              data-artwork-toggle
+              aria-label="Pokaż tylną okładkę"
+              hidden
+            >
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+                <path d="M4 8a8 8 0 0 1 14-3l2 2"></path>
+                <path d="M20 3.5V7h-3.5"></path>
+                <path d="M20 16a8 8 0 0 1-14 3l-2-2"></path>
+                <path d="M4 20.5V17h3.5"></path>
+              </svg>
+              <span>Obróć</span>
+            </button>
           </figure>
         </div>
 

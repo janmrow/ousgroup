@@ -325,6 +325,11 @@ test('boot markup carries the dynamic-catalog contract: hidden catalog/album vie
   // The native picker is replaced by the catalog: no picker markup at all.
   // The album view carries a real relative back link to the catalog.
   assert.doesNotMatch(html, /data-album-picker|data-album-select|id="album-select"/, 'picker markup removed');
+  assert.match(html, /<h1[^>]*>[\s\S]*?OusGroup[\s\S]*?<\/h1>/, 'catalog landing heading is the restrained OusGroup h1');
+  assert.match(html, /<h[2-6][^>]*>[\s\S]*?Dyskografia[\s\S]*?<\/h[2-6]>/, 'discography section heading present');
+  assert.ok(html.includes('data-cover-stage'), 'album artwork stage hook present');
+  assert.ok(html.includes('data-cover-back'), 'album back artwork hook present');
+  assert.ok(html.includes('data-artwork-toggle'), 'front/back artwork toggle hook present');
   assert.match(html, /data-back-link/, 'back link hook present');
   assert.match(html, /href="\.\/"[^>]*>Wszystkie albumy<\/a>/, 'back link href="./" with text "Wszystkie albumy"');
   for (const attr of [
@@ -351,6 +356,9 @@ test('boot markup carries the dynamic-catalog contract: hidden catalog/album vie
     'data-album-meta',
     'data-cover',
     'data-cover-fallback',
+    'data-cover-stage',
+    'data-cover-back',
+    'data-artwork-toggle',
   ]) {
     assert.ok(html.includes(attr), `index.html must contain ${attr}`);
   }
