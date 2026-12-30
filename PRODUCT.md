@@ -84,19 +84,23 @@ then identify its artist, title, artwork and tracklist.
   back to the catalog with a short Polish explanation without echoing the input
   or constructing media paths from it.
 - The album view starts on the front cover. When the manifest publishes
-  `artwork.back`, a compact 44 px overlay button (`Obróć`, aria-label
+  `artwork.back`, a compact 44 px button (`Obróć`, aria-label
   `Obróć na tylną okładkę` / `Obróć na przednią okładkę`, so the visible label
-  is part of the accessible name) toggles front and back for
-  mouse, touch and keyboard (Enter/Space); the back is loaded only on first
-  activation, crossfades within the stable front-proportioned stage using
-  `object-fit: contain` so the complete artwork and proportions are preserved
-  without layout shift, and a load failure keeps the front, container and
-  playback usable. Toggling changes only artwork and its Polish announcement;
-  it never changes playback state, selected track, playback position, volume,
-  Media Session state or the existing interactive HTML tracklist. Returning to
-  the catalog or switching albums resets to front and clears stale back state
-  or pending loads; albums without back artwork hide the control. Reduced
-  motion disables transitions and decorative movement.
+  is part of the accessible name) toggles front and back for mouse, touch and
+  keyboard (Enter/Space); the back is loaded only on first activation. While a
+  slow request is pending the button shows `Wczytuję` with `aria-busy`,
+  announces the pending state and remains cancellable; a failed request keeps
+  the front cover, container and playback usable, announces failure and turns
+  the button into a retry (`Ponów`) that reloads the back on the next
+  activation. Cancelled or obsolete requests never flip the cover or announce
+  stale results. The back crossfades within the stable front-proportioned stage
+  using `object-fit: contain` so the complete artwork and proportions are
+  preserved without layout shift. Toggling changes only artwork and its Polish
+  announcement; it never changes playback state, selected track, playback
+  position, volume, Media Session state or the existing interactive HTML
+  tracklist. Returning to the catalog or switching albums resets to front and
+  clears stale back state or pending loads; albums without back artwork hide
+  the control. Reduced motion disables transitions and decorative movement.
 - With one catalog entry the existing single-release shortcut remains: the
   album opens directly at `/ousgroup/` with no catalog view and no back link.
   All album manifests are fetched at boot (small metadata only) so invalid
@@ -227,7 +231,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 61 files, 171,678,892 bytes (171.7 MB decimal; 21.5% of
+  published site tree is 61 files, 171,680,641 bytes (171.7 MB decimal; 21.5% of
   the 800 MB early-warning threshold and 17.2% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
@@ -247,9 +251,12 @@ then identify its artist, title, artwork and tracklist.
   toggle clear of the fixed transport at scroll top. On short wide viewports
   (`min-width: 860px`) the intro scrolls naturally while the full artwork and
   touch controls remain reachable without requiring the whole intro above the
-  fold. At or below 340 CSS px the fixed transport stacks metadata above
-  controls with a content-sized metadata row instead of a vertical flex-basis
-  gap (about 152 px tall at 320×568 for normal one-line titles); error and
+  fold. At the 120 px minimum cover width in short landscape
+  (`max-height: 32rem`, `min-width: 30rem`) the artwork toggle sits beside the
+  stage rather than covering the artwork, keeping its 44 px target and the
+  transport clearance. At or below 340 CSS px the fixed transport stacks
+  metadata above controls with a content-sized metadata row instead of a
+  vertical flex-basis gap (about 152 px tall at 320×568 for normal one-line titles); error and
   blocked notices stay readable and actionable without horizontal overflow or
   overlapping controls. Typography keeps the system sans-serif stack (full
   Polish glyph coverage, zero external fonts) with a restrained brand/section
@@ -276,8 +283,10 @@ then identify its artist, title, artwork and tracklist.
   as verified on hardware. AAC-LC playback may depend on available system codecs
   in some Linux browser configurations; no legacy codec fallback is provided.
   Automated tests run in Electron/Chromium plus targeted mobile Chromium and
-  WebKit bootstrap checks. Standalone Chrome, Firefox, Safari, Edge, full mobile
-  interaction and physical devices remain unverified in this environment.
+  WebKit checks (bootstrap/error recovery, artwork toggle/playback isolation
+  and real reduced-motion CSS). Standalone Chrome, Firefox, Safari, Edge, full
+  mobile interaction and physical devices remain unverified in this
+  environment.
   Catalog, catalog hover/touch back-artwork preview, album artwork toggling,
   URL navigation, reset, failure behavior, notice/transport visibility with
   real viewport bounds, short landscape covers and portrait resize restore are

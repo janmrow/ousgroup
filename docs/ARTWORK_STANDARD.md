@@ -46,9 +46,12 @@ image/preview/control and stay fully usable. If an image fails to load, the
 catalog keeps the caption link readable and usable with the manifest `alt` text
 in a surface-coloured placeholder, the album view keeps a surface-coloured
 placeholder with the manifest `alt` text and never displays a previous album's
-cover, a failed back load restores/keeps the front cover with navigation and
-playback intact, and transport artwork is hidden rather than showing a broken
-image icon. `alt` text is required for the cover and preserved from supplied
+cover, a pending back request shows `Wczytuję` with `aria-busy` and a live
+announcement and can be cancelled, a failed back load restores/keeps the front
+cover with navigation and playback intact, announces failure and exposes a
+`Ponów` retry, cancelled or obsolete requests stay silent, and transport
+artwork is hidden rather than showing a broken image icon. `alt` text is
+required for the cover and preserved from supplied
 material (optional back `alt` is preserved too) — never invent artwork facts in
 metadata.
 

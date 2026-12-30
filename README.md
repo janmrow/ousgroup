@@ -213,13 +213,17 @@ loaded on demand: on the catalog, hovering a release link on a device matching
 `(hover: hover) and (pointer: fine)` with a non-touch pointer previews the back
 cover in the same fixed square frame and restores the front on pointer leave;
 on the album view, a compact `Obróć` button switches front/back (front first)
-and loads the back only on first activation. Both front and back use
-`object-fit: contain`, preserving complete artwork and proportions without
+and loads the back only on first activation; pending requests show `Wczytuję`
+with `aria-busy` and a live pending announcement, can be cancelled, and a
+failed request keeps the front cover, link/container and playback usable,
+announces failure and turns the button into a `Ponów` retry. Both front and
+back use `object-fit: contain`, preserving complete artwork and proportions
+without
 cropping, stretching or layout movement. Keyboard and touch activation never
 trigger the catalog preview and open albums directly; albums without
-`artwork.back` omit the preview/control. A failed back load keeps the front
-cover, link/container and playback usable. A failed catalog cover keeps the
-caption link readable and usable with the manifest `alt` text in the
+`artwork.back` omit the preview/control. Cancelled or obsolete back requests
+never flip the cover or announce stale results. A failed catalog cover keeps
+the caption link readable and usable with the manifest `alt` text in the
 placeholder; a failed album cover shows a surface-coloured placeholder with the
 manifest `alt` text and never a stale previous cover; transport artwork is
 hidden on failure.
@@ -249,12 +253,16 @@ link.
   containing the visible `Obróć` text) toggles front and back for mouse, touch
   and keyboard (Enter/Space); the back
   loads on first activation and crossfades within the stable front-proportioned
-  stage using `object-fit: contain`. A load failure keeps the front, container
-  and playback usable; returning to the catalog or switching albums resets to
-  front and clears stale back state/loaders; albums without back artwork hide
-  the control. Toggling never affects playback state, selected track, position,
-  volume, Media Session or the generated HTML tracklist. Reduced motion removes
-  transitions and decorative movement.
+  stage using `object-fit: contain`. A pending load shows `Wczytuję` with
+  `aria-busy` and a live announcement, and can be cancelled; a load failure
+  keeps the front, container and playback usable, announces failure and exposes
+  a `Ponów` retry (accessible name `Nie udało się wczytać tylnej okładki. Ponów`)
+  that requests the back again. Cancelled or obsolete requests never flip the
+  cover or announce stale results; returning to the catalog or switching albums
+  resets to front and clears stale back state/loaders; albums without back
+  artwork hide the control. Toggling never affects playback state, selected
+  track, position, volume, Media Session or the generated HTML tracklist.
+  Reduced motion removes transitions and decorative movement.
 - Ordinary link activation uses relative URLs and the History API
   (`?album=<id>`, plus `./` on the **Wszystkie albumy** back link) without a
   reload, with `popstate` handling for Back/Forward, modified clicks left to the
@@ -325,7 +333,10 @@ numerals for years/counts/durations and consistent weights and spacing.
   error/blocked notices remain readable and actionable without horizontal
   overflow or overlapping controls. On narrow screens (≤360 px) the artwork
   toggle uses a tighter pill straddling the stage corner while keeping its
-  44 px height and `Obróć` text.
+  44 px height and `Obróć` text. At the 120 px minimum cover width in short
+  landscape (`max-height: 32rem`, `min-width: 30rem`) the toggle sits beside
+  the stage instead of covering the artwork, keeping the 44 px target and
+  transport clearance unchanged.
 
 ## Compatibility and limitations
 
@@ -334,10 +345,10 @@ mainstream Linux and modern Chrome, Safari, Edge and Firefox. AAC-LC is natively
 supported across these targets, though playback may depend on available system
 codecs in some Linux browser configurations; there is deliberately no legacy
 codec fallback. The default `npm test` E2E run uses Electron 138 (headless
-Chromium), plus targeted mobile Chromium and WebKit bootstrap checks through
-Playwright. Those checks cover initialization, assets, timeouts and error
-recovery only; standalone Chrome, Firefox, Safari or Edge, full mobile
-interaction, physical devices, real network interruption, audible playback and
+Chromium), plus targeted mobile Chromium and WebKit checks through Playwright
+(bootstrap/error recovery, artwork toggle/playback isolation and real
+reduced-motion CSS). Standalone Chrome, Firefox, Safari or Edge, full mobile
+interaction, physical devices, real network interruption, audible listening and
 system-codec availability remain manual release checks. Audio uses stable static
 URLs, native decoding and browser HTTP caching; there is no application media
 cache, offline mode, service worker or backend. Application HTML references
@@ -450,7 +461,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 61 files, 171,678,892 bytes (171.7 MB decimal; 21.5% of
+Current published tree: 61 files, 171,680,641 bytes (171.7 MB decimal; 21.5% of
 the 800 MB warning threshold, 17.2% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -510,18 +521,24 @@ in CI with `npx playwright install --with-deps chromium webkit`.
   390×844 long-list playback-recovery regression asserting real viewport bounds
   for late-track 404 error/retry, blocked guidance and ended/replay with the
   transport before any control click or scroll-into-view, plus catalog back
-  hover preview (on-demand single request, stable box/proportions, leave
-  restore, touch/keyboard/non-hover exclusion, failure fallback), album artwork
-  toggle (front initially, no entry back download, Polish labels whose
-  accessible name includes the visible `Obróć` text, 44 px target,
-  click/Enter/Space repeated toggling, playback/position/volume/Media Session
-  unchanged, failure fallback and front-fallback assistive hiding, no-back
-  album, reset across navigation, stale src clearing and pending-load
-  cancellation, 320px/landscape geometry and reduced-motion completion)), plus
-  an unstubbed real-catalog smoke that enumerates `site/catalog.json`
-  dynamically, checks loaded front covers, captions/open affordance and
-  unloaded-back expectations, exercises real back-artwork toggle on every
-  published album, verifies no back download on catalog/album entry, plays track
+  hover preview (on-demand single request, distinct 128×128 front and 256×128
+  back fixtures, computed opacity/visibility and natural dimensions,
+  object-fit/currentSrc, stable box/proportions, leave restore,
+  touch/keyboard/non-hover exclusion, failure fallback), album artwork toggle
+  (front initially, no entry back download, Polish labels whose accessible
+  name includes the visible `Obróć` text, 44 px target, click/Enter/Space
+  repeated toggling, playback/position/volume/Media Session unchanged,
+  computed front/back rendering, pending `Wczytuję`/aria-busy/live feedback,
+  cancel and late success/failure silence, failure `Ponów` retry with a
+  genuinely new request succeeding, front-fallback assistive hiding, no-back
+  album remaining usable, reset across navigation, stale src clearing, and
+  320px/landscape geometry)), plus an unstubbed real-catalog smoke that
+  enumerates `site/catalog.json` dynamically, checks loaded front covers,
+  captions/open affordance and unloaded-back expectations, conditions every
+  back/toggle assertion on the album manifest so albums without optional back
+  artwork stay fully usable without exposing a toggle, exercises real
+  back-artwork toggle on every published album that has one, verifies no back
+  download on catalog/album entry, plays track
   01 of every published album on its canonical M4A, asserts complete covers
   above the transport with manifest proportions at 1280×720 and 320×568, and
   checks short landscape 568×320 and 1024×360 covers (width floor ≥120 px,
@@ -537,8 +554,13 @@ in CI with `npx playwright install --with-deps chromium webkit`.
   failed stylesheets not causing a false watchdog timeout after the app settles,
   WebKit terminal-failure isolation over lifecycle events, routing, Media
   Session actions, stylesheet release and pending manifest completion after a
-  direct album initializes, sibling manifest cancellation on failure, and a
-  returning user with a warmed browser cache across two application releases.
+  direct album initializes, sibling manifest cancellation on failure, a
+  returning user with a warmed browser cache across two application releases,
+  touch artwork toggle while real track 01 plays (single on-demand back load,
+  real front/back computed rendering at manifest sizes, stable stage, labels,
+  playback/position/selection unchanged), and real reduced-motion emulation
+  checking computed transition/animation durations and scroll behavior with
+  the toggle still completing visibly.
 - `tests/integration/import-real.test.mjs` (via `npm run test:integration`)
   demonstrates real-FFmpeg import of small synthetic 44.1/48 kHz WAV/FLAC tracks
   with generated artwork, including bounded gain correction and failed-import
@@ -547,8 +569,10 @@ in CI with `npx playwright install --with-deps chromium webkit`.
 
 Local test readiness, remote CI and GitHub Pages deployment are separate states.
 Local phone/desktop renders were reviewed for the catalog, `nwp` and the updated
-`19:22` view (including 320px stacking, focus ring and themes), but automated
-tests cannot prove audible quality or physical-device behavior. Before a
+`19:22` view (including 320px stacking, focus ring, themes, both artwork sides
+at desktop/portrait/short landscape and zoom/text-zoom simulations), but
+automated tests cannot prove audible quality or physical-device behavior.
+Before a
 hardware-verified release, do a short manual pass on phone and desktop:
 listening (including all 33 `nwp` tracks), autoplay gesture, keyboard/focus,
 narrow width, 200% zoom, safe areas, reduced motion, screen reader and network
