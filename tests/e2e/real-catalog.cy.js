@@ -9,6 +9,12 @@
 // shortcut, with two or more it walks the real catalog page and opens every
 // real album in order. Nothing here depends on the exact production album
 // count, ids beyond the dynamic enumeration, or local paths.
+//
+// Back artwork is OPTIONAL per album: every toggle/back assertion below is
+// conditional on that album's manifest actually carrying artwork.back.
+// Albums without one must expose no artwork toggle (and no catalog back
+// element) while remaining fully usable — cover reachable, playback and
+// navigation intact — so a future release without a back needs no edit.
 
 let realIds = [];
 let realManifests = {};
@@ -296,7 +302,12 @@ describe('real catalog smoke (unstubbed)', () => {
         cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
         cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
       } else {
+        // No back in the manifest: no toggle is exposed and the stage
+        // stays front; the play/pause assertions below prove the album
+        // remains fully usable.
         cy.get('[data-artwork-toggle]').should('not.be.visible');
+        cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
+        cy.get('[data-cover]').should('be.visible');
       }
 
       cy.get('[data-play-toggle]').click();
@@ -415,20 +426,32 @@ describe('real catalog smoke (unstubbed)', () => {
             stage.bottom,
             `${id} ${viewportLabel}: complete cover stage clear above transport at scroll top`,
           ).to.be.lte(transport.top - 4);
+          // Back artwork is optional: only albums whose manifest has one
+          // expose a toggle (44px+, fully clear of the transport here).
+          // Albums without a back must not expose it at all, while the
+          // stage/cover checks around this block prove full usability.
           const toggle = doc.querySelector('[data-artwork-toggle]');
-          expect(toggle.hidden, `${id} ${viewportLabel}: artwork toggle available`).to.eq(false);
-          const toggleRect = toggle.getBoundingClientRect();
-          expect(toggleRect.width, `${id} ${viewportLabel}: artwork toggle touch width`).to.be.gte(44);
-          expect(toggleRect.height, `${id} ${viewportLabel}: artwork toggle touch height`).to.be.gte(44);
-          expect(toggleRect.top, `${id} ${viewportLabel}: artwork toggle top inside viewport`).to.be.gte(0);
-          expect(
-            toggleRect.bottom,
-            `${id} ${viewportLabel}: artwork toggle clear above transport at scroll top`,
-          ).to.be.lte(transport.top - 4);
-          expect(toggleRect.left, `${id} ${viewportLabel}: artwork toggle inside viewport`).to.be.gte(0);
-          expect(toggleRect.right, `${id} ${viewportLabel}: artwork toggle inside viewport (right)`).to.be.lte(
-            win.innerWidth + 1,
-          );
+          if (manifest.artwork.back) {
+            expect(toggle.hidden, `${id} ${viewportLabel}: artwork toggle available`).to.eq(false);
+            const toggleRect = toggle.getBoundingClientRect();
+            expect(toggleRect.width, `${id} ${viewportLabel}: artwork toggle touch width`).to.be.gte(44);
+            expect(toggleRect.height, `${id} ${viewportLabel}: artwork toggle touch height`).to.be.gte(44);
+            expect(toggleRect.top, `${id} ${viewportLabel}: artwork toggle top inside viewport`).to.be.gte(0);
+            expect(
+              toggleRect.bottom,
+              `${id} ${viewportLabel}: artwork toggle clear above transport at scroll top`,
+            ).to.be.lte(transport.top - 4);
+            expect(toggleRect.left, `${id} ${viewportLabel}: artwork toggle inside viewport`).to.be.gte(0);
+            expect(toggleRect.right, `${id} ${viewportLabel}: artwork toggle inside viewport (right)`).to.be.lte(
+              win.innerWidth + 1,
+            );
+          } else {
+            expect(!toggle || toggle.hidden, `${id} ${viewportLabel}: no artwork toggle without back artwork`).to.eq(true);
+            expect(
+              doc.querySelector('[data-cover-stage]').dataset.artworkSide,
+              `${id} ${viewportLabel}: stage stays front without back artwork`,
+            ).to.eq('front');
+          }
         });
       };
 

@@ -23,12 +23,26 @@
 // - Album artwork: [data-cover-stage] (data-artwork-side front|back) holds
 //   the front [data-cover], the back [data-cover-back] (no src until first
 //   toggle) and [data-cover-fallback], plus [data-artwork-toggle], a real
-//   button (44px+ target, hidden when the manifest has no back) whose Polish
-//   aria-label switches "Obróć na tylną okładkę" <-> "Obróć na przednią okładkę".
-//   Toggling never touches playback, track, position, volume or Media
-//   Session, loads the back only on first activation, keeps front usable on
-//   failure, and resets to front (back src cleared) on album switch /
-//   catalog return.
+//   button (44px+ target, hidden when the manifest has no back). Visible
+//   text is "Obróć" in both steady states; the Polish aria-label switches
+//   "Obróć na tylną okładkę" <-> "Obróć na przednią okładkę". While a back
+//   load intended to show the back is pending the toggle shows "Wczytuję",
+//   aria-label "Wczytuję tylną okładkę" and aria-busy="true", and the live
+//   region announces "Wczytywanie tylnej okładki…"; the front stays visible
+//   and the toggle stays clickable. Clicking again cancels ("Anulowano
+//   wczytywanie tylnej okładki.", never a success announcement) and a late
+//   completion/failure of a cancelled or navigated-away request never flips
+//   the side or announces. On failure the front stays usable, aria-busy is
+//   removed, the visible text becomes "Ponów" with aria-label "Nie udało
+//   się wczytać tylnej okładki. Ponów" and the live region announces "Nie
+//   udało się wczytać tylnej okładki. Spróbuj ponownie."; clicking retries
+//   with a new request and success shows the back and announces "Wyświetlono
+//   tylną okładkę.". Toggling never touches playback, track, position,
+//   volume or Media Session, loads the back only on first activation
+//   (retry counts as a new activation), and resets to front (back src
+//   cleared) on album switch / catalog return. Shown/hidden sides are
+//   asserted through computed opacity/visibility, natural dimensions,
+//   object-fit and currentSrc, not data-artwork-side alone.
 // - [data-album-view] is the existing player page; it contains
 //   <a data-back-link href="./">Wszystkie albumy</a>, hidden when the
 //   catalog holds a single album (direct-album shortcut, no catalog).
@@ -53,7 +67,10 @@
 // Track audio URLs are fixed by the runtime contract (audio/NN.m4a relative
 // to the manifest), so intercepts fulfill them with the tiny committed real
 // AAC fixture (tests/fixtures/audio-2s.m4a, ~2 s) with single-range 206
-// slicing. Artwork is fulfilled with the tiny committed WebP (128x128).
+// slicing. Front artwork uses the tiny committed WebP (128x128); the
+// synthetic-back album's back.webp uses tests/fixtures/tiny-back.webp
+// (256x128, distinct gradient), matching its declared manifest sizes so
+// naturalWidth/Height assertions can tell front from back.
 // NOTE: after removeAttribute('src')+load() a browser may keep
 // audio.currentSrc pointing at the last resource while src (property and
 // attribute) is empty — cleared-state assertions therefore check src/paused
@@ -63,8 +80,10 @@ const TRACK_DURATION = 2;
 
 let audioBase64 = '';
 let coverBase64 = '';
+let backBase64 = '';
 let cachedAudioBuffer = null;
 let cachedCoverBuffer = null;
+let cachedBackBuffer = null;
 
 function nodeBuffer() {
   return globalThis.Buffer || Cypress.Buffer;
@@ -78,6 +97,11 @@ function audioBuffer() {
 function coverBuffer() {
   if (!cachedCoverBuffer) cachedCoverBuffer = nodeBuffer().from(coverBase64, 'base64');
   return cachedCoverBuffer;
+}
+
+function backBuffer() {
+  if (!cachedBackBuffer) cachedBackBuffer = nodeBuffer().from(backBase64, 'base64');
+  return cachedBackBuffer;
 }
 
 // Cypress serializes Buffer response bodies as JSON
@@ -181,6 +205,7 @@ const flags = {
   failAlbumB: false,
   failArtworkB: false,
   failBack: false,
+  failBackOnce: false,
   failFront: false,
   failLongTrack30: false,
   delayCatalog: false,
@@ -208,6 +233,7 @@ function resetFlags() {
   flags.failAlbumB = false;
   flags.failArtworkB = false;
   flags.failBack = false;
+  flags.failBackOnce = false;
   flags.failFront = false;
   flags.failLongTrack30 = false;
   flags.delayCatalog = false;
@@ -497,6 +523,54 @@ function expectCoverSide(selector, side) {
   });
 }
 
+// Actual rendering, not just data-artwork-side: the image has really
+// loaded at its manifest size, fits with contain, points at the expected
+// file, and is computed-visible (opacity 1) or computed-hidden (opacity
+// 0, plus visibility hidden where the stylesheet hides that side).
+// cy.get().should retries through the 180ms cross-fade.
+function expectImageState(selector, { width, height, opacity, visibility, urlPart }) {
+  cy.get(selector).should(($img) => {
+    const el = $img.get(0);
+    const style = el.ownerDocument.defaultView.getComputedStyle(el);
+    expect(el.complete, `${selector} complete`).to.eq(true);
+    expect(el.naturalWidth, `${selector} natural width`).to.eq(width);
+    expect(el.naturalHeight, `${selector} natural height`).to.eq(height);
+    expect(style.objectFit, `${selector} object-fit`).to.eq('contain');
+    expect(style.opacity, `${selector} computed opacity`).to.eq(opacity);
+    if (visibility) expect(style.visibility, `${selector} computed visibility`).to.eq(visibility);
+    if (urlPart) expect(el.currentSrc, `${selector} currentSrc`).to.include(urlPart);
+  });
+}
+
+const FRONT_TOGGLE = {
+  label: 'Obróć na tylną okładkę',
+  text: 'Obróć',
+  busy: false,
+};
+const BACK_TOGGLE = {
+  label: 'Obróć na przednią okładkę',
+  text: 'Obróć',
+  busy: false,
+};
+
+// Steady and transient toggle states: accessible name, visible text,
+// aria-busy presence and (when given) the exact live-region announcement.
+// The toggle is never disabled: pending and retry states stay clickable.
+function expectArtworkToggle({ label, text, busy, live }) {
+  cy.get('[data-artwork-toggle]').should(($toggle) => {
+    const el = $toggle.get(0);
+    expect(el.getAttribute('aria-label'), 'toggle aria-label').to.eq(label);
+    expect(el.textContent.replace(/\s+/g, ' ').trim(), 'toggle visible text').to.eq(text);
+    if (busy) {
+      expect(el.getAttribute('aria-busy'), 'toggle aria-busy while pending').to.eq('true');
+    } else {
+      expect(el.hasAttribute('aria-busy'), 'toggle aria-busy removed').to.eq(false);
+    }
+    expect(el.disabled, 'toggle stays clickable').to.eq(false);
+  });
+  if (live !== undefined) cy.get('[data-live]').should('have.text', live);
+}
+
 // Full background Space press (keydown+keyup) on <body>, outside controls.
 function pressBackgroundSpace() {
   cy.get('body').then(($body) => {
@@ -523,6 +597,9 @@ describe('album catalog and URL navigation', () => {
     });
     cy.readFile('tests/fixtures/tiny-cover.webp', 'base64').then((data) => {
       coverBase64 = data;
+    });
+    cy.readFile('tests/fixtures/tiny-back.webp', 'base64').then((data) => {
+      backBase64 = data;
     });
   });
 
@@ -630,17 +707,23 @@ describe('album catalog and URL navigation', () => {
     // Declared after the wildcard so this more specific back-artwork route
     // takes precedence for back.webp.
     cy.intercept('GET', '**/albums/synthetic-back/artwork/back.webp', (req) => {
-      if (flags.failBack) {
-        req.reply({ statusCode: 404, contentType: 'text/plain', headers: { 'cache-control': 'no-store' }, body: 'Not Found' });
-        return undefined;
-      }
-      const respond = () =>
+      // Failure flags are read when respond() runs, so a held (delayed)
+      // request can be turned into a failure after the user cancels or
+      // navigates away, before the gate releases it. failBackOnce is
+      // consumed by the first response, letting a retry succeed.
+      const respond = () => {
+        if (flags.failBack || flags.failBackOnce) {
+          flags.failBackOnce = false;
+          req.reply({ statusCode: 404, contentType: 'text/plain', headers: { 'cache-control': 'no-store' }, body: 'Not Found' });
+          return;
+        }
         req.reply({
           statusCode: 200,
           contentType: 'image/webp',
           headers: { 'cache-control': 'no-store' },
-          body: arrayBufferOf(coverBuffer()),
+          body: arrayBufferOf(backBuffer()),
         });
+      };
       if (flags.delayBack && !delayedBackReleased) {
         return new Promise((resolveHeld) => {
           pendingDelayedBack.push(() => {
@@ -1911,6 +1994,11 @@ describe('album catalog and URL navigation', () => {
     expectBackRequests(0);
     // Albums without a back manifest entry get no back element at all.
     cy.get(`${catalogLink('synthetic-b')} [data-catalog-back]`).should('not.exist');
+    // Entry rendering: front is really shown at 128x128, back computed-hidden.
+    expectImageState(`${catalogLink('synthetic-back')} [data-catalog-cover]`, {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    expectImageState(backImg, { width: 0, height: 0, opacity: '0', visibility: 'hidden' });
 
     let boxBefore;
     cy.get(coverBox).then(($box) => {
@@ -1930,6 +2018,14 @@ describe('album catalog and URL navigation', () => {
     });
     expectCoverSide(coverBox, 'back');
     expectBackRequests(1);
+    // Back is really rendered at its manifest 256x128 (not the front's
+    // 128x128 buffer), contain-fitted, fully opaque/visible; front fades out.
+    expectImageState(backImg, {
+      width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+    });
+    expectImageState(`${catalogLink('synthetic-back')} [data-catalog-cover]`, {
+      width: 128, height: 128, opacity: '0',
+    });
     cy.get(coverBox).should(($box) => {
       const rect = $box.get(0).getBoundingClientRect();
       expect(rect.width, 'cover box width unchanged on back').to.be.closeTo(boxBefore.width, 1);
@@ -1943,6 +2039,10 @@ describe('album catalog and URL navigation', () => {
 
     dispatchLinkPointer('pointerleave', 'mouse');
     expectCoverSide(coverBox, 'front');
+    expectImageState(`${catalogLink('synthetic-back')} [data-catalog-cover]`, {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    expectImageState(backImg, { width: 256, height: 128, opacity: '0', visibility: 'hidden' });
     expectNoAudioRequests();
   });
 
@@ -2070,6 +2170,11 @@ describe('album catalog and URL navigation', () => {
     });
     cy.get('[data-cover]').should('be.visible');
     expectBackRequests(0);
+    expectArtworkToggle(FRONT_TOGGLE);
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    expectImageState('[data-cover-back]', { width: 0, height: 0, opacity: '0', visibility: 'hidden' });
 
     // Start playback and set a known volume, then toggle synchronously and
     // prove nothing playback-related moved.
@@ -2123,14 +2228,25 @@ describe('album catalog and URL navigation', () => {
       expect(rect.height, 'stage height unchanged on back').to.be.closeTo(stageBefore.height, 1);
     });
     expectBackRequests(1);
+    expectArtworkToggle({ ...BACK_TOGGLE, live: 'Wyświetlono tylną okładkę.' });
+    // Back really rendered at its manifest 256x128, front computed-hidden.
+    expectImageState('[data-cover-back]', {
+      width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+    });
+    expectImageState('[data-cover]', { width: 128, height: 128, opacity: '0' });
     cy.get('[data-track-index]').should('have.length', 2);
     // Playback was paused synchronously inside the toggle callback above.
     expectPaused('/albums/synthetic-back/audio/01.m4a');
 
-    // Click back to front: no second download.
+    // Click back to front: no second download, front really shown again.
     cy.get('[data-artwork-toggle]').click();
     expectCoverSide(stage, 'front');
     cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
+    expectArtworkToggle(FRONT_TOGGLE);
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    expectImageState('[data-cover-back]', { width: 256, height: 128, opacity: '0', visibility: 'hidden' });
     expectBackRequests(1);
 
     // Keyboard Enter -> back, Space -> front (native button activation),
@@ -2139,20 +2255,25 @@ describe('album catalog and URL navigation', () => {
     cy.focused().type('{enter}');
     expectCoverSide(stage, 'back');
     cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na przednią okładkę');
+    expectImageState('[data-cover-back]', {
+      width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+    });
     cy.focused().type(' ');
     expectCoverSide(stage, 'front');
     cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
     expectBackRequests(1);
   });
 
-  it('album artwork toggle failure keeps front, resets the label and leaves playback usable; an album without back artwork hides the toggle', () => {
+  it('album artwork toggle failure offers a Ponów retry that reloads and shows the back; an album without back artwork hides the toggle', () => {
     cy.then(() => {
       flags.albums = ['synthetic-back', 'synthetic-b'];
-      flags.failBack = true;
+      // Fail only the first back response: the retry below must succeed
+      // through a genuinely new request.
+      flags.failBackOnce = true;
     });
     cy.visit('/ousgroup/?album=synthetic-back');
     expectAlbumReady();
-    cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
+    expectArtworkToggle(FRONT_TOGGLE);
     cy.get('[data-artwork-toggle]').click();
     cy.get('[data-cover-back]').should(($img) => {
       const el = $img.get(0);
@@ -2161,14 +2282,36 @@ describe('album catalog and URL navigation', () => {
       expect(el.naturalWidth, 'back failed to load').to.eq(0);
     });
     expectCoverSide('[data-cover-stage]', 'front');
-    cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
-    cy.get('[data-cover]').should('be.visible');
+    // Failure state: front really shown, retry offered in the toggle
+    // itself (visible "Ponów" inside the accessible name), busy cleared,
+    // Polish live announcement for the failure.
+    expectArtworkToggle({
+      label: 'Nie udało się wczytać tylnej okładki. Ponów',
+      text: 'Ponów',
+      busy: false,
+      live: 'Nie udało się wczytać tylnej okładki. Spróbuj ponownie.',
+    });
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
     cy.get('[data-cover-fallback]').should('be.hidden');
+    expectBackRequests(1);
     // Container and playback stay usable after the failure.
     cy.get('[data-track-index="0"]').click();
     expectPlaying('/albums/synthetic-back/audio/01.m4a');
     cy.get('[data-play-toggle]').click();
     expectPaused('/albums/synthetic-back/audio/01.m4a');
+
+    // Retry from the failure state: a second request, then the back is
+    // really shown at 256x128 with the front label and success live text.
+    cy.get('[data-artwork-toggle]').click();
+    expectCoverSide('[data-cover-stage]', 'back');
+    expectBackRequests(2);
+    expectArtworkToggle({ ...BACK_TOGGLE, live: 'Wyświetlono tylną okładkę.' });
+    expectImageState('[data-cover-back]', {
+      width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+    });
+    expectImageState('[data-cover]', { width: 128, height: 128, opacity: '0' });
 
     // No back in the manifest: toggle hidden/absent, stage stays front.
     cy.visit('/ousgroup/?album=synthetic-b');
@@ -2180,6 +2323,11 @@ describe('album catalog and URL navigation', () => {
     });
     expectCoverSide('[data-cover-stage]', 'front');
     cy.get('[data-cover]').should('be.visible');
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-b/artwork/cover.webp',
+    });
+    cy.get('[data-track-index="0"]').click();
+    expectPlaying('/albums/synthetic-b/audio/01.m4a');
   });
 
   it('front-cover failure fallback is hidden from assistive technology while a successful back cover is shown', () => {
@@ -2197,6 +2345,9 @@ describe('album catalog and URL navigation', () => {
     cy.get('[data-artwork-toggle]').click();
     expectCoverSide('[data-cover-stage]', 'back');
     cy.get('[data-cover-back]').should('be.visible').and('not.have.attr', 'aria-hidden');
+    expectImageState('[data-cover-back]', {
+      width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+    });
     cy.get('[data-cover]').should('have.attr', 'aria-hidden', 'true');
     cy.get('[data-cover-fallback]').should('have.attr', 'aria-hidden', 'true');
     cy.get('[data-artwork-toggle]').click();
@@ -2206,7 +2357,7 @@ describe('album catalog and URL navigation', () => {
       .and('not.have.attr', 'aria-hidden');
   });
 
-  it('pending album back load cancelled by double toggle or navigation leaves front state and no stale announcement', () => {
+  it('pending album back load shows busy feedback; cancelling or navigating away leaves front state, and late success/failure never flips or announces', () => {
     cy.then(() => {
       flags.albums = ['synthetic-back', 'synthetic-b'];
       flags.delayBack = true;
@@ -2220,17 +2371,36 @@ describe('album catalog and URL navigation', () => {
     // loads the image but must not flip or announce.
     cy.get(toggle).click();
     expectBackRequests(1);
+    // Pending feedback: busy toggle with "Wczytuję" visible text and
+    // loading aria-label, loading announcement, front really shown and
+    // the back computed-hidden while its request is held.
+    expectArtworkToggle({
+      label: 'Wczytuję tylną okładkę',
+      text: 'Wczytuję',
+      busy: true,
+      live: 'Wczytywanie tylnej okładki…',
+    });
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    cy.get('[data-cover-back]').should(($img) => {
+      const style = $img.get(0).ownerDocument.defaultView.getComputedStyle($img.get(0));
+      expect(style.opacity, 'pending back computed opacity').to.eq('0');
+      expect(style.visibility, 'pending back computed visibility').to.eq('hidden');
+    });
     cy.get(toggle).click();
+    // Cancelled: busy cleared, front label/text back, cancel announced.
+    expectArtworkToggle({ ...FRONT_TOGGLE, live: 'Anulowano wczytywanie tylnej okładki.' });
     cy.then(() => {
       releaseDelayedBack();
     });
     cy.wait('@syntheticBackBack');
     cy.get('[data-cover-back]').should(($img) => {
       expect($img.prop('complete'), 'late back load settled').to.eq(true);
-      expect($img.prop('naturalWidth'), 'late back loaded').to.be.gt(0);
+      expect($img.prop('naturalWidth'), 'late back loaded at manifest width').to.eq(256);
     });
     expectCoverSide(stage, 'front');
-    cy.get(toggle).should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
+    expectArtworkToggle({ ...FRONT_TOGGLE, live: 'Anulowano wczytywanie tylnej okładki.' });
     cy.get('[data-live]').should('not.contain.text', 'Wyświetlono tylną okładkę');
 
     // Navigation away before a delayed back settles: clearing src and the
@@ -2244,6 +2414,12 @@ describe('album catalog and URL navigation', () => {
     expectAlbumReady();
     cy.get(toggle).click();
     expectBackRequests(2);
+    expectArtworkToggle({
+      label: 'Wczytuję tylną okładkę',
+      text: 'Wczytuję',
+      busy: true,
+      live: 'Wczytywanie tylnej okładki…',
+    });
     backHome();
     expectCatalog();
     cy.then(() => {
@@ -2265,6 +2441,78 @@ describe('album catalog and URL navigation', () => {
     cy.get('[data-cover-back]').should('not.have.attr', 'src');
     cy.get(toggle).should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
     expectBackRequests(2);
+
+    // Cancelled failure: the held request is turned into a 404 only when
+    // the gate releases it, after the user already cancelled. It must
+    // not announce the failure, offer retry, or change the artwork.
+    cy.then(() => {
+      delayedBackReleased = false;
+      flags.failBack = false;
+    });
+    cy.get(toggle).click();
+    expectBackRequests(3);
+    expectArtworkToggle({
+      label: 'Wczytuję tylną okładkę',
+      text: 'Wczytuję',
+      busy: true,
+      live: 'Wczytywanie tylnej okładki…',
+    });
+    cy.get(toggle).click();
+    expectArtworkToggle({ ...FRONT_TOGGLE, live: 'Anulowano wczytywanie tylnej okładki.' });
+    cy.then(() => {
+      flags.failBack = true;
+      releaseDelayedBack();
+    });
+    cy.wait('@syntheticBackBack');
+    cy.get('[data-cover-back]').should(($img) => {
+      expect($img.prop('complete'), 'cancelled failed load settled').to.eq(true);
+      expect($img.prop('naturalWidth'), 'cancelled back failed to load').to.eq(0);
+    });
+    expectCoverSide(stage, 'front');
+    expectArtworkToggle({ ...FRONT_TOGGLE, live: 'Anulowano wczytywanie tylnej okładki.' });
+    cy.get('[data-live]').should('not.contain.text', 'Nie udało się wczytać tylnej okładki');
+    expectImageState('[data-cover]', {
+      width: 128, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/cover.webp',
+    });
+    expectBackRequests(3);
+
+    // Obsolete failure after navigation: same held-then-404 shape, but
+    // the user navigates to the catalog while the request is pending.
+    cy.then(() => {
+      delayedBackReleased = false;
+      flags.failBack = false;
+    });
+    cy.get(toggle).click();
+    expectBackRequests(4);
+    expectArtworkToggle({
+      label: 'Wczytuję tylną okładkę',
+      text: 'Wczytuję',
+      busy: true,
+      live: 'Wczytywanie tylnej okładki…',
+    });
+    backHome();
+    expectCatalog();
+    cy.then(() => {
+      flags.failBack = true;
+      releaseDelayedBack();
+    });
+    cy.wait('@syntheticBackBack');
+    cy.get('[data-live]').should('not.contain.text', 'Nie udało się wczytać tylnej okładki');
+    cy.get('[data-live]').should('not.contain.text', 'Wyświetlono tylną okładkę');
+    cy.get(catalogLink('synthetic-b')).focus().type('{enter}');
+    expectAlbumReady();
+    cy.get('[data-album-title]').should('have.text', 'Album B');
+    expectCoverSide(stage, 'front');
+    cy.get('[data-cover-back]').should('not.have.attr', 'src');
+    cy.get('[data-live]').should('not.contain.text', 'Nie udało się wczytać tylnej okładki');
+    backHome();
+    expectCatalog();
+    cy.get(catalogLink('synthetic-back')).focus().type('{enter}');
+    expectAlbumReady();
+    expectCoverSide(stage, 'front');
+    cy.get('[data-cover-back]').should('not.have.attr', 'src');
+    expectArtworkToggle(FRONT_TOGGLE);
+    expectBackRequests(4);
   });
 
   it('artwork side resets on catalog return and album switch: reopening shows front with the stale back src/loader cleared and no back download on entry', () => {
@@ -2309,7 +2557,10 @@ describe('album catalog and URL navigation', () => {
     expectBackRequests(1);
   });
 
-  it('artwork stage stays stable at 320px and in short landscape, the toggle keeps a 44px target, and toggling completes under reduced-motion media', () => {
+  // Reduced-motion CSS behaviour is covered for real (Playwright
+  // reducedMotion emulation) in tests/mobile/bootstrap.test.mjs; a stubbed
+  // matchMedia here cannot emulate the CSS media query.
+  it('artwork stage stays stable at 320px and in short landscape and the toggle keeps a 44px target', () => {
     const expectStageStableAcrossToggle = (label) => {
       let before;
       cy.get('[data-cover-stage]').then(($stage) => {
@@ -2323,6 +2574,9 @@ describe('album catalog and URL navigation', () => {
       });
       cy.get('[data-artwork-toggle]').click();
       expectCoverSide('[data-cover-stage]', 'back');
+      expectImageState('[data-cover-back]', {
+        width: 256, height: 128, opacity: '1', visibility: 'visible', urlPart: '/albums/synthetic-back/artwork/back.webp',
+      });
       cy.window().should((win) => {
         const rect = win.document.querySelector('[data-cover-stage]').getBoundingClientRect();
         expect(rect.width, `${label}: stage width stable`).to.be.closeTo(before.width, 1);
@@ -2345,28 +2599,6 @@ describe('album catalog and URL navigation', () => {
     // Re-entered front (fresh visit): stage is front again before toggling.
     expectCoverSide('[data-cover-stage]', 'front');
     expectStageStableAcrossToggle('568x320 landscape');
-
-    // Reduced-motion media (JS-visible query stubbed; CSS media cannot be
-    // emulated by a stub, so this pins the functional outcome: the toggle
-    // still completes and flips label/side without depending on animation).
-    cy.viewport(1024, 768);
-    cy.visit('/ousgroup/?album=synthetic-back', {
-      onBeforeLoad(win) {
-        const original = win.matchMedia.bind(win);
-        win.matchMedia = (query) =>
-          query === '(prefers-reduced-motion: reduce)'
-            ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
-            : original(query);
-      },
-    });
-    expectAlbumReady();
-    cy.get('[data-artwork-toggle]').click();
-    expectCoverSide('[data-cover-stage]', 'back');
-    cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na przednią okładkę');
-    cy.get('[data-cover-back]').should(($img) => {
-      expect($img.prop('complete'), 'reduced-motion back complete').to.eq(true);
-      expect($img.prop('naturalWidth'), 'reduced-motion back loaded').to.be.gt(0);
-    });
   });
 
   it('catalog layout on desktop: covers side by side, uncropped, no horizontal overflow', () => {
