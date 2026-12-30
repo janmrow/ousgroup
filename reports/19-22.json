@@ -270,6 +270,12 @@
           "height": 640
         }
       ]
+    },
+    "back": {
+      "src": "artwork/back.webp",
+      "width": 1920,
+      "height": 1148,
+      "alt": "Tylna okładka albumu Tech – 19:22: pomarańczowo-morski pejzaż miasta w deszczu, u góry napis TECH - 19:22, po lewej lista utworów 01–10 z pozycją Hypnotic-Tattoo (Bonus Track), pośrodku trampki wiszące na linie, po bokach pionowe napisy POZNAŃ i WROCŁAW."
     }
   },
   "verification": {

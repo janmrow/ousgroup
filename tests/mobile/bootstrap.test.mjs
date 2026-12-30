@@ -133,6 +133,147 @@ async function waitForCatalog(page, expectedCount) {
   );
 }
 
+// First real catalog album whose manifest carries optional back artwork.
+async function firstAlbumWithBack() {
+  const catalog = await readCatalog();
+  for (const id of catalog.albums) {
+    const manifest = JSON.parse(
+      await readFile(join(SITE_ROOT, 'albums', id, 'album.json'), 'utf8'),
+    );
+    if (manifest.artwork?.back) return { id, manifest };
+  }
+  assert.fail('mobile artwork tests need a catalog album with back artwork');
+}
+
+// Self-contained page-side artwork snapshot (Playwright serializes it):
+// side, stage box, computed visibility/fit and natural size of both
+// images, plus toggle label/text/busy state.
+function pageArtworkSnapshot() {
+  const img = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    return {
+      complete: el.complete,
+      naturalWidth: el.naturalWidth,
+      naturalHeight: el.naturalHeight,
+      currentSrc: el.currentSrc,
+      hasSrc: el.hasAttribute('src'),
+      opacity: style.opacity,
+      visibility: style.visibility,
+      objectFit: style.objectFit,
+    };
+  };
+  const stage = document.querySelector('[data-cover-stage]');
+  const toggle = document.querySelector('[data-artwork-toggle]');
+  const rect = stage?.getBoundingClientRect();
+  return {
+    side: stage?.dataset.artworkSide ?? null,
+    stageRect: rect ? { width: rect.width, height: rect.height } : null,
+    front: img('[data-cover]'),
+    back: img('[data-cover-back]'),
+    toggle: toggle
+      ? {
+          label: toggle.getAttribute('aria-label'),
+          text: (toggle.textContent || '').replace(/\s+/g, ' ').trim(),
+          busy: toggle.getAttribute('aria-busy'),
+          disabled: toggle.disabled,
+          hidden: toggle.hidden,
+        }
+      : null,
+  };
+}
+
+async function artworkSnapshot(page) {
+  return page.evaluate(pageArtworkSnapshot);
+}
+
+// Waits until the side flag and the computed cross-fade have both settled
+// on the wanted side (retries through the opacity transition).
+async function waitForArtworkSide(page, side) {
+  await page.waitForFunction(
+    (wanted) => {
+      const stage = document.querySelector('[data-cover-stage]');
+      const front = document.querySelector('[data-cover]');
+      const back = document.querySelector('[data-cover-back]');
+      if (!stage || !front || !back || stage.dataset.artworkSide !== wanted) return false;
+      const frontStyle = getComputedStyle(front);
+      const backStyle = getComputedStyle(back);
+      if (wanted === 'back') {
+        return (
+          backStyle.opacity === '1' &&
+          backStyle.visibility === 'visible' &&
+          frontStyle.opacity === '0' &&
+          back.complete &&
+          back.naturalWidth > 0
+        );
+      }
+      return (
+        frontStyle.opacity === '1' &&
+        frontStyle.visibility === 'visible' &&
+        backStyle.opacity === '0' &&
+        backStyle.visibility === 'hidden'
+      );
+    },
+    side,
+    { timeout: 10000 },
+  );
+}
+
+// The front currentSrc may be a responsive variant. With srcset/sizes,
+// naturalWidth/Height are density-corrected to the layout slot rather than
+// the variant's intrinsic pixel size, so assert the selected manifest
+// candidate and its preserved aspect ratio instead.
+function expectedFrontSize(manifest, front) {
+  const file = (front?.currentSrc || '').split('/').pop().split('?')[0];
+  const cover = manifest.artwork.cover;
+  const match = [cover, ...(cover.variants ?? [])].find(
+    (candidate) => candidate.src.split('/').pop() === file,
+  );
+  assert.ok(match, `front currentSrc "${file}" is a manifest front cover`);
+  return match;
+}
+
+function assertFrontShown(state, manifest, label) {
+  assert.equal(state.front.complete, true, `${label}: front complete`);
+  const size = expectedFrontSize(manifest, state.front);
+  assert.ok(state.front.naturalWidth > 0, `${label}: front natural width loaded`);
+  assert.ok(state.front.naturalHeight > 0, `${label}: front natural height loaded`);
+  assert.ok(
+    Math.abs(
+      state.front.naturalWidth / state.front.naturalHeight - size.width / size.height,
+    ) <= 0.02,
+    `${label}: front rendered aspect matches its manifest candidate`,
+  );
+  assert.equal(state.front.opacity, '1', `${label}: front computed opacity`);
+  assert.equal(state.front.visibility, 'visible', `${label}: front computed visibility`);
+  assert.equal(state.front.objectFit, 'contain', `${label}: front object-fit`);
+}
+
+function assertBackShown(state, manifest, label) {
+  const back = manifest.artwork.back;
+  assert.equal(state.back.complete, true, `${label}: back complete`);
+  assert.equal(state.back.naturalWidth, back.width, `${label}: back natural width matches manifest`);
+  assert.equal(state.back.naturalHeight, back.height, `${label}: back natural height matches manifest`);
+  assert.equal(state.back.opacity, '1', `${label}: back computed opacity`);
+  assert.equal(state.back.visibility, 'visible', `${label}: back computed visibility`);
+  assert.equal(state.back.objectFit, 'contain', `${label}: back object-fit`);
+  assert.ok(
+    (state.back.currentSrc || '').split('?')[0].endsWith(`/${back.src}`),
+    `${label}: back currentSrc is the manifest back`,
+  );
+}
+
+function assertBackHidden(state, label) {
+  assert.equal(state.back.opacity, '0', `${label}: back computed opacity`);
+  assert.equal(state.back.visibility, 'hidden', `${label}: back computed visibility`);
+}
+
+function assertStageStable(before, after, label) {
+  assert.ok(Math.abs(after.width - before.width) <= 1, `${label}: stage width stable`);
+  assert.ok(Math.abs(after.height - before.height) <= 1, `${label}: stage height stable`);
+}
+
 async function waitForErrorNotice(page) {
   await page.waitForFunction(
     () => {
@@ -1038,6 +1179,185 @@ for (const [label, browserKey, device] of BROWSERS) {
       } finally {
         await freshContext.close();
       }
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: artwork toggle by touch loads the back once only on toggle, renders real front/back with a stable stage, and does not disturb playing track 01`, async () => {
+    const { id, manifest } = await firstAlbumWithBack();
+    const backRel = `albums/${id}/${manifest.artwork.back.src}`;
+    const server = await startSiteServer();
+    const context = await browsers[browserKey].newContext({ ...device });
+    const page = await context.newPage();
+    const backRequests = () => server.state.requests.filter((rel) => rel === backRel).length;
+    const audioSnapshot = () =>
+      page.evaluate(() => {
+        const audio = document.querySelector('#audio');
+        return {
+          paused: audio.paused,
+          currentSrc: audio.currentSrc,
+          currentTime: audio.currentTime,
+          status: document.querySelector('[data-player]')?.dataset.status,
+          selected: document.querySelector('[data-track-index="0"]')?.getAttribute('aria-current'),
+        };
+      });
+    try {
+      await page.goto(`${server.url}?album=${encodeURIComponent(id)}`, {
+        waitUntil: 'load',
+        timeout: 15000,
+      });
+      await waitForArtworkSide(page, 'front');
+      let state = await artworkSnapshot(page);
+      assert.equal(backRequests(), 0, `${label}: no back request on album entry`);
+      assert.equal(state.back.hasSrc, false, `${label}: back has no src before toggle`);
+      assert.equal(state.back.naturalWidth, 0, `${label}: back not loaded before toggle`);
+      assertFrontShown(state, manifest, label);
+      assertBackHidden(state, label);
+      assert.deepEqual(
+        state.toggle,
+        {
+          label: 'Obróć na tylną okładkę',
+          text: 'Obróć',
+          busy: null,
+          disabled: false,
+          hidden: false,
+        },
+        `${label}: initial toggle label/text/state`,
+      );
+      const stageBefore = state.stageRect;
+
+      // Real playback of track 01, then toggle by touch underneath it.
+      await page.locator('[data-track-index="0"]').tap();
+      await page.waitForFunction(
+        () => {
+          const audio = document.querySelector('#audio');
+          return (
+            audio &&
+            !audio.paused &&
+            audio.currentSrc.includes('/audio/01.m4a') &&
+            audio.currentTime > 0.3 &&
+            document.querySelector('[data-player]')?.dataset.status === 'playing'
+          );
+        },
+        undefined,
+        { timeout: 10000 },
+      );
+      const before = await audioSnapshot();
+      assert.equal(before.selected, 'true', `${label}: track 01 selected before toggle`);
+
+      await page.locator('[data-artwork-toggle]').tap();
+      await waitForArtworkSide(page, 'back');
+      state = await artworkSnapshot(page);
+      assert.equal(backRequests(), 1, `${label}: back loaded exactly once, only on toggle`);
+      assertBackShown(state, manifest, label);
+      assert.equal(state.front.opacity, '0', `${label}: front computed-hidden while back shown`);
+      assert.equal(state.toggle.label, 'Obróć na przednią okładkę', `${label}: back toggle label`);
+      assert.equal(state.toggle.text, 'Obróć', `${label}: back toggle visible text`);
+      assert.equal(state.toggle.busy, null, `${label}: no aria-busy once back shown`);
+      assertStageStable(stageBefore, state.stageRect, label);
+
+      const afterBack = await audioSnapshot();
+      assert.equal(afterBack.paused, false, `${label}: toggle does not pause playback`);
+      assert.equal(afterBack.currentSrc, before.currentSrc, `${label}: toggle keeps the playing src`);
+      assert.ok(
+        afterBack.currentTime >= before.currentTime,
+        `${label}: toggle does not rewind (currentTime non-decreasing)`,
+      );
+      assert.equal(afterBack.selected, 'true', `${label}: selected track unchanged by toggle`);
+      assert.equal(afterBack.status, before.status, `${label}: player status unchanged by toggle`);
+
+      // Tap back to front: still exactly one back download, front really
+      // shown again, and playback still undisturbed.
+      await page.locator('[data-artwork-toggle]').tap();
+      await waitForArtworkSide(page, 'front');
+      state = await artworkSnapshot(page);
+      assert.equal(backRequests(), 1, `${label}: returning to front downloads no second back`);
+      assertFrontShown(state, manifest, label);
+      assertBackHidden(state, label);
+      assert.equal(state.toggle.label, 'Obróć na tylną okładkę', `${label}: front toggle label restored`);
+      assertStageStable(stageBefore, state.stageRect, label);
+
+      const afterFront = await audioSnapshot();
+      assert.equal(afterFront.paused, false, `${label}: toggle back keeps playback running`);
+      assert.equal(afterFront.currentSrc, before.currentSrc, `${label}: toggle back keeps the playing src`);
+      assert.ok(
+        afterFront.currentTime >= afterBack.currentTime,
+        `${label}: toggle back does not rewind`,
+      );
+      assert.equal(afterFront.selected, 'true', `${label}: selected track unchanged by toggle back`);
+      assert.equal(afterFront.status, before.status, `${label}: player status unchanged by toggle back`);
+    } finally {
+      await context.close();
+      await server.close();
+    }
+  });
+
+  test(`mobile ${label}: reduced-motion emulation effectively disables transitions/animations and smooth scrolling, and the artwork toggle still completes visibly`, async () => {
+    const { id, manifest } = await firstAlbumWithBack();
+    const backRel = `albums/${id}/${manifest.artwork.back.src}`;
+    const server = await startSiteServer();
+    const context = await browsers[browserKey].newContext({ ...device, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const backRequests = () => server.state.requests.filter((rel) => rel === backRel).length;
+    try {
+      await page.goto(`${server.url}?album=${encodeURIComponent(id)}`, {
+        waitUntil: 'load',
+        timeout: 15000,
+      });
+      await waitForArtworkSide(page, 'front');
+      assert.equal(backRequests(), 0, `${label}: no back request on album entry (reduced motion)`);
+
+      const motion = await page.evaluate(() => {
+        const pick = (sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const style = getComputedStyle(el);
+          return {
+            transitionDuration: style.transitionDuration,
+            animationDuration: style.animationDuration,
+            scrollBehavior: style.scrollBehavior,
+          };
+        };
+        return {
+          reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+          html: pick('html'),
+          front: pick('[data-cover]'),
+          back: pick('[data-cover-back]'),
+          toggle: pick('[data-artwork-toggle]'),
+        };
+      });
+      assert.equal(motion.reduced, true, `${label}: reduced-motion media actually emulated`);
+      const seconds = (value) => {
+        const amount = parseFloat(value);
+        return (value || '').trim().endsWith('ms') ? amount / 1000 : amount;
+      };
+      for (const [name, style] of Object.entries({
+        html: motion.html,
+        front: motion.front,
+        back: motion.back,
+        toggle: motion.toggle,
+      })) {
+        assert.ok(style, `${label}: ${name} computed style exists`);
+        assert.ok(
+          seconds(style.transitionDuration) <= 0.001,
+          `${label}: ${name} transition effectively disabled (${style.transitionDuration})`,
+        );
+        assert.ok(
+          seconds(style.animationDuration) <= 0.001,
+          `${label}: ${name} animation effectively disabled (${style.animationDuration})`,
+        );
+        assert.equal(style.scrollBehavior, 'auto', `${label}: ${name} scroll-behavior auto`);
+      }
+
+      await page.locator('[data-artwork-toggle]').tap();
+      await waitForArtworkSide(page, 'back');
+      const state = await artworkSnapshot(page);
+      assert.equal(backRequests(), 1, `${label}: back loaded exactly once under reduced motion`);
+      assertBackShown(state, manifest, label);
+      assert.equal(state.front.opacity, '0', `${label}: front computed-hidden under reduced motion`);
+      assert.equal(state.toggle.label, 'Obróć na przednią okładkę', `${label}: back toggle label under reduced motion`);
     } finally {
       await context.close();
       await server.close();

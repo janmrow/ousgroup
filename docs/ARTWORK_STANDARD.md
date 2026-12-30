@@ -20,31 +20,46 @@ outside the published site and are never modified or discarded.
   transport avoid downloading the full cover unnecessarily. Manifest `width` and
   `height` must match the actual WebP.
 - Optional back artwork: `artwork/back.webp`, original aspect ratio, longest side
-  capped at approximately **1920 px**, no upscaling. It is optional; the player
-  does not force every release to have one or invent UI just to display it.
+  capped at approximately **1920 px**, no upscaling. It is optional; the runtime
+  shows back-cover interaction only for releases that publish it and never
+  invents artwork or UI for missing assets.
 - Source artwork may be PNG, JPEG or WebP; actual image codec, dimensions and
   extension are validated during import. Unsupported/corrupt images fail with a
   clear error.
 
 ## Runtime behavior
 
-The catalog view requests only front-cover artwork for the releases it lists
+The catalog view requests only front-cover artwork for the releases on load
 (never audio or back artwork); direct album entry requests only that album's
 cover. Loading manifests, browsing the catalog or navigating between releases
 never preloads audio. Front covers use manifest `width`/`height` attributes,
 responsive `srcset` from the manifest variants and layout-appropriate `sizes`;
-the main album cover and catalog covers are shown in their natural aspect ratio
-without cropping. If an image fails to load, the catalog keeps the caption link
-readable and usable with the manifest `alt` text in a surface-coloured
-placeholder, the album view keeps a surface-coloured placeholder with the
-manifest `alt` text and never displays a previous album's cover, and transport
-artwork is hidden rather than showing a broken image icon. Back artwork
-(`artwork/back.webp`) is a published release asset when supplied but is not
-displayed or downloaded by the runtime. `alt` text is required for the cover and
-preserved from supplied material — never invent artwork facts in metadata.
+covers are rendered complete with `object-fit: contain` (catalog tiles in a
+consistent square frame, album/main cover sized from the front manifest aspect
+ratio) without cropping or stretching. Back artwork (`artwork/back.webp`) is
+loaded only on demand: a catalog hover preview on devices matching
+`(hover: hover) and (pointer: fine)` with a non-touch pointer, or the album
+artwork toggle (`Obróć`, front initially) on first activation. Preview/toggle
+transitions are short crossfades disabled by `prefers-reduced-motion`; the
+layout box is stable across sides. Albums without back artwork get no back
+image/preview/control and stay fully usable. If an image fails to load, the
+catalog keeps the caption link readable and usable with the manifest `alt` text
+in a surface-coloured placeholder, the album view keeps a surface-coloured
+placeholder with the manifest `alt` text and never displays a previous album's
+cover, a pending back request shows `Wczytuję` with `aria-busy` and a live
+announcement and can be cancelled, a failed back load restores/keeps the front
+cover with navigation and playback intact, announces failure and exposes a
+`Ponów` retry, cancelled or obsolete requests stay silent, and transport
+artwork is hidden rather than showing a broken image icon. `alt` text is
+required for the cover and preserved from supplied
+material (optional back `alt` is preserved too) — never invent artwork facts in
+metadata.
 
 The existing Tech – 19:22 sRGB WebP cover derivatives (128/320/640/960 px) were
-migrated without re-encoding; the 960 px derivative is `cover.webp`.
+migrated without re-encoding; the 960 px derivative is `cover.webp`. Its
+`back.webp` (1920×1148) was derived from the supplied 6853×4096 `back.png`
+using the same standard WebP pipeline; the source carried no embedded ICC
+profile, and the audio assets remain byte-identical.
 
 `npm run verify:catalog` verifies referenced WebP files exist, are non-empty and
 match manifest dimensions, and enforces the published cover/back size caps and

@@ -20,7 +20,10 @@ then identify its artist, title, artwork and tracklist.
   - the 2026 album `19:22` by `Tech` (album id `19-22`, ten tracks; direct link
     <https://janmrow.github.io/ousgroup/?album=19-22>; mix/master credits from
     the supplied tracklist are Mix & Master: Michos for 01 and 03–09, Tech for
-    02, Hugiz for 10; track 10 is marked Bonus Track).
+    02, Hugiz for 10; track 10 is marked Bonus Track). It publishes the
+    existing front cover derivatives and back artwork `artwork/back.webp`
+    (1920×1148 from the supplied 6853×4096 `back.png`) with Polish alt text and
+    matching report artwork.
   - `(N)asz (W)spólny (P)rojekt` by `Tech` (album id `nwp`, 2016, 33 tracks;
     direct link <https://janmrow.github.io/ousgroup/?album=nwp>; track 33
     `Mantua` is a Bonus Track). `releaseDate` is `2016` per owner confirmation
@@ -33,8 +36,8 @@ then identify its artist, title, artwork and tracklist.
     the cover; producer credits come from the supplied track filenames
     (`Produkcja: Łysy` except tracks 10, 20 and 32; `Mantua` credits Łysy,
     Dj Monk and DarkBeatz). The release supplies front and back artwork as
-    published WebP assets; the back artwork is a release asset and is not
-    downloaded by the runtime.
+    published WebP assets; the back loads on demand after a catalog hover
+    preview or an album artwork toggle.
 - `19:22` is the album title, not a duration or elapsed-time display.
 - The site is a static, data-driven multi-album catalog and player under
   `/ousgroup/`: `site/catalog.json` lists album IDs in presentation order; each
@@ -59,19 +62,45 @@ then identify its artist, title, artwork and tracklist.
   handlers stay inert, active audio is stopped and stale Media Session
   metadata is cleared, while stylesheet or pending-metadata completion cannot
   clear the fallback; only the explicit reload recovery starts the app again.
-- With multiple catalog entries, `/ousgroup/` opens a simple Polish catalog
-  (`Albumy`) in catalog order: one native link (`?album=<id>`) per release
-  covers an uncropped front-cover image with responsive `srcset`/`sizes` from
-  the manifest and a caption (`artist – title`, then year or `—` when no
-  `releaseDate`). Two releases sit side by side on desktop and stack on narrow
-  screens; no transport, skip link or picker appears on the catalog, and no
-  bottom transport space is reserved. The catalog requests only front-cover
-  artwork, never audio or back artwork. Opening a release uses real relative
-  URLs and the History API (`?album=<id>` album view, `./` “Wszystkie albumy”
-  back link) with `popstate` support for Back/Forward, reload and direct entry;
-  direct album entry requests only that album's front artwork. Unknown or
-  malformed album IDs fall back to the catalog with a short Polish explanation
-  without echoing the input or constructing media paths from it.
+- With multiple catalog entries, `/ousgroup/` opens a Polish discography
+  landing view: a restrained `OusGroup` h1, a `Dyskografia` section with the
+  catalog release count, and one native link (`?album=<id>`) per release in
+  catalog order. Each link covers an uncropped front-cover image in a
+  consistent square (`object-fit: contain`) frame with responsive
+  `srcset`/`sizes` from the manifest, and a caption with artist, title, year
+  (or `—` when `releaseDate` is absent), track count and a visible
+  `Otwórz album` affordance. The responsive grid stacks on narrow screens and
+  reflows for future releases; no transport, skip link or picker appears on
+  the catalog, and no bottom transport space is reserved. The catalog requests
+  only front-cover artwork at init (never audio or back artwork). On
+  hover-capable fine pointers (`(hover: hover) and (pointer: fine)`, non-touch
+  pointer), hovering a link with `artwork.back` loads that back cover on demand
+  and crossfades it into the same frame; pointer leave restores the front,
+  failure leaves the front and link usable, and keyboard/touch never trigger
+  the preview. Opening a release uses real relative URLs and the History API
+  (`?album=<id>` album view, `./` “Wszystkie albumy” back link) with `popstate`
+  support for Back/Forward, reload and direct entry; direct album entry
+  requests only that album's front artwork. Unknown or malformed album IDs fall
+  back to the catalog with a short Polish explanation without echoing the input
+  or constructing media paths from it.
+- The album view starts on the front cover. When the manifest publishes
+  `artwork.back`, a compact 44 px button (`Obróć`, aria-label
+  `Obróć na tylną okładkę` / `Obróć na przednią okładkę`, so the visible label
+  is part of the accessible name) toggles front and back for mouse, touch and
+  keyboard (Enter/Space); the back is loaded only on first activation. While a
+  slow request is pending the button shows `Wczytuję` with `aria-busy`,
+  announces the pending state and remains cancellable; a failed request keeps
+  the front cover, container and playback usable, announces failure and turns
+  the button into a retry (`Ponów`) that reloads the back on the next
+  activation. Cancelled or obsolete requests never flip the cover or announce
+  stale results. The back crossfades within the stable front-proportioned stage
+  using `object-fit: contain` so the complete artwork and proportions are
+  preserved without layout shift. Toggling changes only artwork and its Polish
+  announcement; it never changes playback state, selected track, playback
+  position, volume, Media Session state or the existing interactive HTML
+  tracklist. Returning to the catalog or switching albums resets to front and
+  clears stale back state or pending loads; albums without back artwork hide
+  the control. Reduced motion disables transitions and decorative movement.
 - With one catalog entry the existing single-release shortcut remains: the
   album opens directly at `/ousgroup/` with no catalog view and no back link.
   All album manifests are fetched at boot (small metadata only) so invalid
@@ -113,8 +142,9 @@ then identify its artist, title, artwork and tracklist.
   the default dark teal/burnt-orange palette and `#072125` theme color; there are
   no schema fields and no runtime color extraction. The catalog itself keeps the
   default palette. The `19:22` album layout/colors/tracklist/controls are
-  preserved apart from the minimal `Wszystkie albumy` back link; picker-specific
-  `data-multi` cover sizing is removed.
+  preserved apart from the minimal `Wszystkie albumy` back link and the
+  on-demand back-artwork toggle; picker-specific `data-multi` cover sizing is
+  removed.
 - Audio standard version 1: every track is delivered once as AAC-LC with the
   mandatory 256 kb/s encoder target (`-b:a 256k`) in an M4A/MP4 container
   (`mp4a`, major brand M4A), stereo, source sample rate preserved without
@@ -201,8 +231,8 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 60 files, 171,466,421 bytes (171.5 MB decimal; 21.4% of
-  the 800 MB early-warning threshold and 17.1% of the 1 GB GitHub Pages
+  published site tree is 61 files, 171,680,641 bytes (171.7 MB decimal; 21.5% of
+  the 800 MB early-warning threshold and 17.2% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable
   from the tree).
@@ -214,16 +244,27 @@ then identify its artist, title, artwork and tracklist.
   without cropping, dark teal/burnt orange for `19:22` and default UI, scoped
   sepia/gold for `nwp`, and numbered rhythm guide the tracklist without
   duplicating the printed list). The main cover has a practical 120 px minimum
-  width bounded by the available column, and short landscape viewports relax the
-  desktop sticky intro and compact the title so album metadata stays clear of
-  the transport while the natural-proportion artwork scrolls into view.
-  At or below 340 CSS px the fixed transport stacks metadata above controls
-  with a content-sized metadata row instead of a vertical flex-basis gap (about
-  152 px tall at 320×568 for normal one-line titles); error and blocked notices
-  stay readable and actionable without horizontal overflow or overlapping
-  controls.
-  Responsive `sizes` mirrors that width formula. The UI remains Polish,
-  mobile-first, keyboard accessible with visible focus and a live status region.
+  width bounded by the available column, and on short viewports
+  (`max-height: 32rem`) the layout compacts intro spacing, places the back link
+  beside a compact title (1.25rem, or 1.5rem on desktop where the sticky intro
+  also stops sticking), and keeps the complete front-cover stage and artwork
+  toggle clear of the fixed transport at scroll top. On short wide viewports
+  (`min-width: 860px`) the intro scrolls naturally while the full artwork and
+  touch controls remain reachable without requiring the whole intro above the
+  fold. At the 120 px minimum cover width in short landscape
+  (`max-height: 32rem`, `min-width: 30rem`) the artwork toggle sits beside the
+  stage rather than covering the artwork, keeping its 44 px target and the
+  transport clearance. At or below 340 CSS px the fixed transport stacks
+  metadata above controls with a content-sized metadata row instead of a
+  vertical flex-basis gap (about 152 px tall at 320×568 for normal one-line titles); error and
+  blocked notices stay readable and actionable without horizontal overflow or
+  overlapping controls. Typography keeps the system sans-serif stack (full
+  Polish glyph coverage, zero external fonts) with a restrained brand/section
+  hierarchy, tabular numerals for years, counts and durations, and consistent
+  weights and spacing across catalog, album and transport.
+  Responsive `sizes` mirrors the catalog/main cover formulas. The UI remains
+  Polish, mobile-first, keyboard accessible with visible focus and a live status
+  region.
 
 ## Open questions
 
@@ -242,9 +283,11 @@ then identify its artist, title, artwork and tracklist.
   as verified on hardware. AAC-LC playback may depend on available system codecs
   in some Linux browser configurations; no legacy codec fallback is provided.
   Automated tests run in Electron/Chromium plus targeted mobile Chromium and
-  WebKit bootstrap checks. Standalone Chrome, Firefox, Safari, Edge, full mobile
-  interaction and physical devices remain unverified in this environment.
-  Catalog,
+  WebKit checks (bootstrap/error recovery, artwork toggle/playback isolation
+  and real reduced-motion CSS). Standalone Chrome, Firefox, Safari, Edge, full
+  mobile interaction and physical devices remain unverified in this
+  environment.
+  Catalog, catalog hover/touch back-artwork preview, album artwork toggling,
   URL navigation, reset, failure behavior, notice/transport visibility with
   real viewport bounds, short landscape covers and portrait resize restore are
   exercised with deterministic synthetic fixture albums and a real-catalog

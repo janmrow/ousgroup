@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=2c420d9d7f67';
+import { createPlayer } from './player.js?v=076a7ef2e009';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -12,8 +12,13 @@ const artistEl = document.querySelector('[data-artist]');
 const albumTitleEl = document.querySelector('[data-album-title]');
 const albumMetaEl = document.querySelector('[data-album-meta]');
 const coverFigure = document.querySelector('[data-cover-figure]');
+const coverStage = document.querySelector('[data-cover-stage]');
 const coverImg = document.querySelector('[data-cover]');
+const coverBackImg = document.querySelector('[data-cover-back]');
 const coverFallback = document.querySelector('[data-cover-fallback]');
+const artworkToggle = document.querySelector('[data-artwork-toggle]');
+const artworkToggleText = document.querySelector('[data-artwork-toggle-text]');
+const catalogCount = document.querySelector('[data-catalog-count]');
 const tracklist = document.querySelector('#tracklist');
 const creditsDetails = document.querySelector('[data-credits]');
 const creditsList = document.querySelector('#credits-list');
@@ -49,6 +54,7 @@ const requiredElements = {
   albumView,
   catalogView,
   catalogList,
+  catalogCount,
   backLink,
   albumHeading,
   skipLink,
@@ -57,8 +63,12 @@ const requiredElements = {
   albumTitleEl,
   albumMetaEl,
   coverFigure,
+  coverStage,
   coverImg,
+  coverBackImg,
   coverFallback,
+  artworkToggle,
+  artworkToggleText,
   tracklist,
   creditsDetails,
   creditsList,
@@ -201,6 +211,31 @@ const tracksLabel = (count) => {
   return `${count} utworów`;
 };
 
+const albumsLabel = (count) => {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (count === 1) return '1 album';
+  if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) return `${count} albumy`;
+  return `${count} albumów`;
+};
+
+const HOVER_PREVIEW_QUERY = '(hover: hover) and (pointer: fine)';
+const supportsHoverPreview = () =>
+  typeof window.matchMedia === 'function' && window.matchMedia(HOVER_PREVIEW_QUERY).matches;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const createOpenIcon = () => {
+  const icon = document.createElementNS(SVG_NS, 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('width', '16');
+  icon.setAttribute('height', '16');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M5 12h14M13 6l6 6-6 6');
+  icon.append(path);
+  return icon;
+};
+
 const CATALOG_DESCRIPTION = 'OusGroup — odtwarzacz albumów w przeglądarce.';
 const DEFAULT_THEME_COLOR = '#072125';
 // Album-specific palettes are CSS blocks keyed by the stable album id; every
@@ -309,6 +344,22 @@ function validateAlbumData(id, data) {
       seen.add(variant.src);
     }
   }
+  if (artwork.back !== undefined) {
+    const back = artwork.back;
+    if (
+      !back ||
+      typeof back !== 'object' ||
+      !isSafeRelativePath(back.src) ||
+      !back.src.startsWith('artwork/') ||
+      !back.src.endsWith('.webp') ||
+      !isPositiveInteger(back.width) ||
+      !isPositiveInteger(back.height) ||
+      (back.alt !== undefined && !isNonEmptyString(back.alt)) ||
+      (back.credits !== undefined && !isNonEmptyString(back.credits))
+    ) {
+      fail();
+    }
+  }
   if (!Array.isArray(data.tracks) || data.tracks.length === 0) fail();
   data.tracks.forEach((track, index) => {
     if (!track || typeof track !== 'object' || track.number !== index + 1) fail();
@@ -332,6 +383,9 @@ function prepareAlbum(id, manifest, manifestUrl) {
     }))
     .sort((a, b) => a.width - b.width);
   const mainArtwork = { ...cover, url: resolveUrl(cover.src) };
+  const backArtwork = manifest.artwork.back
+    ? { ...manifest.artwork.back, url: resolveUrl(manifest.artwork.back.src) }
+    : null;
   const candidates = [...variants, mainArtwork].sort((a, b) => a.width - b.width);
   const small = candidates[0];
   const large = [...candidates].reverse().find((entry) => entry.width <= 640) ?? candidates.at(-1);
@@ -357,7 +411,7 @@ function prepareAlbum(id, manifest, manifestUrl) {
     credits: manifest.credits,
     artwork: {
       cover: { ...mainArtwork, variants },
-      ...(manifest.artwork.back ? { back: manifest.artwork.back } : {}),
+      ...(backArtwork ? { back: backArtwork } : {}),
     },
     mediaArtwork,
     transportArtUrl,
@@ -606,7 +660,9 @@ function stopApplicationForBootstrapFailure() {
   pointerGesture = null;
   albumGeneration += 1;
   coverRequestToken += 1;
+  artworkRequestToken += 1;
   transportArtRequestToken += 1;
+  resetArtwork(null);
   if (player) {
     player.destroy();
     player = null;
@@ -703,6 +759,139 @@ function rebuildCredits() {
 
 let coverRequestToken = 0;
 let transportArtRequestToken = 0;
+let artworkRequestToken = 0;
+let backState = 'idle';
+let wantBack = false;
+
+const ARTWORK_FRONT_LABEL = 'Obróć na tylną okładkę';
+const ARTWORK_BACK_LABEL = 'Obróć na przednią okładkę';
+const ARTWORK_LOADING_LABEL = 'Wczytuję tylną okładkę';
+const ARTWORK_RETRY_LABEL = 'Nie udało się wczytać tylnej okładki. Ponów';
+const ARTWORK_PENDING_MESSAGE = 'Wczytywanie tylnej okładki…';
+const ARTWORK_CANCELLED_MESSAGE = 'Anulowano wczytywanie tylnej okładki.';
+const ARTWORK_FAILED_MESSAGE = 'Nie udało się wczytać tylnej okładki. Spróbuj ponownie.';
+
+function setArtworkSide(side) {
+  const showBack = side === 'back';
+  coverStage.dataset.artworkSide = showBack ? 'back' : 'front';
+  if (showBack) {
+    coverImg.setAttribute('aria-hidden', 'true');
+    coverBackImg.removeAttribute('aria-hidden');
+    coverFallback.setAttribute('aria-hidden', 'true');
+  } else {
+    coverImg.removeAttribute('aria-hidden');
+    coverBackImg.setAttribute('aria-hidden', 'true');
+    coverFallback.removeAttribute('aria-hidden');
+  }
+}
+
+function setArtworkControl(state) {
+  artworkToggle.dataset.state = state;
+  if (state === 'loading') {
+    artworkToggle.setAttribute('aria-busy', 'true');
+    artworkToggleText.textContent = 'Wczytuję';
+    artworkToggle.setAttribute('aria-label', ARTWORK_LOADING_LABEL);
+  } else if (state === 'retry') {
+    artworkToggle.removeAttribute('aria-busy');
+    artworkToggleText.textContent = 'Ponów';
+    artworkToggle.setAttribute('aria-label', ARTWORK_RETRY_LABEL);
+  } else {
+    artworkToggle.removeAttribute('aria-busy');
+    artworkToggleText.textContent = 'Obróć';
+    artworkToggle.setAttribute(
+      'aria-label',
+      state === 'back' ? ARTWORK_BACK_LABEL : ARTWORK_FRONT_LABEL,
+    );
+  }
+}
+
+function resetArtwork(album = null) {
+  artworkRequestToken += 1;
+  backState = 'idle';
+  wantBack = false;
+  coverBackImg.onload = null;
+  coverBackImg.onerror = null;
+  coverBackImg.removeAttribute('src');
+  coverBackImg.alt = '';
+  coverBackImg.removeAttribute('width');
+  coverBackImg.removeAttribute('height');
+  setArtworkSide('front');
+  setArtworkControl('front');
+  const back = album?.artwork.back;
+  artworkToggle.hidden = !back;
+  artworkToggle.disabled = false;
+  if (back) {
+    coverBackImg.width = back.width;
+    coverBackImg.height = back.height;
+    coverBackImg.alt = back.alt ?? '';
+  }
+}
+
+function requestAlbumBackArtwork(back) {
+  if (backState === 'loading' || backState === 'loaded') return;
+  backState = 'loading';
+  const token = artworkRequestToken;
+  setArtworkControl('loading');
+  liveRegion.textContent = ARTWORK_PENDING_MESSAGE;
+  coverBackImg.onload = () => {
+    if (token !== artworkRequestToken) return;
+    backState = 'loaded';
+    if (wantBack) {
+      setArtworkSide('back');
+      setArtworkControl('back');
+      liveRegion.textContent = 'Wyświetlono tylną okładkę.';
+    } else {
+      setArtworkSide('front');
+      setArtworkControl('front');
+    }
+  };
+  coverBackImg.onerror = () => {
+    if (token !== artworkRequestToken) return;
+    backState = 'error';
+    if (!wantBack) {
+      setArtworkSide('front');
+      setArtworkControl('front');
+      return;
+    }
+    wantBack = false;
+    setArtworkSide('front');
+    setArtworkControl('retry');
+    liveRegion.textContent = ARTWORK_FAILED_MESSAGE;
+  };
+  coverBackImg.removeAttribute('src');
+  coverBackImg.src = back.url;
+}
+
+function toggleAlbumArtwork() {
+  if (view !== 'album' || !currentAlbum || !currentAlbum.artwork.back) return;
+  if (coverStage.dataset.artworkSide === 'back') {
+    wantBack = false;
+    setArtworkSide('front');
+    setArtworkControl('front');
+    liveRegion.textContent = 'Wyświetlono przednią okładkę.';
+    return;
+  }
+  if (backState === 'loading') {
+    wantBack = !wantBack;
+    if (wantBack) {
+      setArtworkControl('loading');
+      liveRegion.textContent = ARTWORK_PENDING_MESSAGE;
+    } else {
+      setArtworkControl('front');
+      liveRegion.textContent = ARTWORK_CANCELLED_MESSAGE;
+    }
+    return;
+  }
+  if (backState === 'loaded') {
+    wantBack = true;
+    setArtworkSide('back');
+    setArtworkControl('back');
+    liveRegion.textContent = 'Wyświetlono tylną okładkę.';
+    return;
+  }
+  wantBack = true;
+  requestAlbumBackArtwork(currentAlbum.artwork.back);
+}
 
 function updateAlbumDom() {
   const album = currentAlbum;
@@ -758,6 +947,7 @@ function updateAlbumDom() {
       'min(calc(100vw - 2rem), max(120px, min(78vw, 34svh, calc(100svh - 326px), 320px)))';
   }
   coverImg.src = cover.url;
+  resetArtwork(album);
 
   transportArt.hidden = true;
   transportArt.removeAttribute('src');
@@ -1000,9 +1190,16 @@ function render(state) {
 
 const UNKNOWN_ALBUM_MESSAGE = 'Nie znaleziono wybranego albumu. Wybierz album z listy.';
 const catalogCoverLoaders = new Map();
+const catalogHoverResets = [];
+
+function resetCatalogPreviews() {
+  for (const reset of catalogHoverResets) reset();
+}
 
 function buildCatalog(entries) {
   catalogCoverLoaders.clear();
+  catalogHoverResets.length = 0;
+  catalogCount.textContent = albumsLabel(entries.length);
   catalogList.replaceChildren(
     ...entries.map((album) => {
       const item = document.createElement('li');
@@ -1017,7 +1214,7 @@ function buildCatalog(entries) {
       const cover = album.artwork.cover;
       const coverBox = document.createElement('span');
       coverBox.className = 'catalog-cover';
-      coverBox.style.setProperty('--cover-ratio', `${cover.width} / ${cover.height}`);
+      coverBox.dataset.artworkSide = 'front';
 
       const img = document.createElement('img');
       img.dataset.catalogCover = '';
@@ -1030,6 +1227,16 @@ function buildCatalog(entries) {
       fallback.className = 'catalog-cover-fallback';
       fallback.dataset.catalogCoverFallback = '';
       fallback.hidden = false;
+
+      const back = album.artwork.back;
+      const backImg = back ? document.createElement('img') : null;
+      if (backImg) {
+        backImg.className = 'catalog-back';
+        backImg.dataset.catalogBack = '';
+        backImg.alt = '';
+        backImg.width = back.width;
+        backImg.height = back.height;
+      }
 
       catalogCoverLoaders.set(album.id, () => {
         if (img.dataset.coverActivated === 'true') return;
@@ -1048,30 +1255,78 @@ function buildCatalog(entries) {
           .sort((a, b) => a.width - b.width);
         if (candidates.length > 1) {
           img.srcset = candidates.map((entry) => `${entry.url} ${entry.width}w`).join(', ');
-          img.sizes = '(min-width: 860px) min(46vw, 432px), calc(100vw - 2rem)';
+          img.sizes = '(min-width: 860px) min(46vw, 496px), calc(100vw - 2rem)';
         }
         img.src = cover.url;
       });
 
-      coverBox.append(img, fallback);
+      if (backImg) {
+        let backState = 'idle';
+        let hovered = false;
+        const showBack = () => {
+          if (backState === 'loaded') coverBox.dataset.artworkSide = 'back';
+        };
+        const loadBack = () => {
+          if (!back || backState !== 'idle') return;
+          backState = 'loading';
+          backImg.addEventListener('load', () => {
+            backState = 'loaded';
+            if (hovered) showBack();
+          }, { once: true });
+          backImg.addEventListener('error', () => {
+            backState = 'error';
+            hovered = false;
+            coverBox.dataset.artworkSide = 'front';
+          }, { once: true });
+          backImg.src = back.url;
+        };
+        link.addEventListener('pointerenter', (event) => {
+          if (event.pointerType === 'touch' || !supportsHoverPreview()) return;
+          hovered = true;
+          if (backState === 'loaded') showBack();
+          else loadBack();
+        });
+        link.addEventListener('pointerleave', () => {
+          hovered = false;
+          coverBox.dataset.artworkSide = 'front';
+        });
+        catalogHoverResets.push(() => {
+          hovered = false;
+          coverBox.dataset.artworkSide = 'front';
+        });
+      }
+
+      coverBox.append(fallback, img);
+      if (backImg) coverBox.append(backImg);
 
       const caption = document.createElement('span');
       caption.className = 'catalog-caption';
-      const captionLine = document.createElement('span');
-      captionLine.className = 'catalog-caption-line';
       const artist = document.createElement('span');
+      artist.className = 'catalog-artist';
       artist.textContent = album.artist;
-      const separator = document.createElement('span');
-      separator.className = 'title-sep';
-      separator.textContent = '–';
       const title = document.createElement('span');
       title.className = 'catalog-album-name';
       title.textContent = album.title;
-      captionLine.append(artist, document.createTextNode(' '), separator, document.createTextNode(' '), title);
+      const footer = document.createElement('span');
+      footer.className = 'catalog-footer';
+      const meta = document.createElement('span');
+      meta.className = 'catalog-meta';
       const year = document.createElement('span');
       year.className = 'catalog-year';
       year.textContent = album.releaseDate ? album.releaseDate.slice(0, 4) : '—';
-      caption.append(captionLine, year);
+      const separator = document.createElement('span');
+      separator.className = 'catalog-meta-sep';
+      separator.setAttribute('aria-hidden', 'true');
+      separator.textContent = '·';
+      const trackCount = document.createElement('span');
+      trackCount.className = 'catalog-track-count';
+      trackCount.textContent = tracksLabel(album.tracks.length);
+      meta.append(year, separator, trackCount);
+      const open = document.createElement('span');
+      open.className = 'catalog-open';
+      open.append('Otwórz album', createOpenIcon());
+      footer.append(meta, open);
+      caption.append(artist, title, footer);
 
       link.append(coverBox, caption);
       item.append(link);
@@ -1109,8 +1364,10 @@ function resetAlbumToHidden() {
   pointerGesture = null;
   albumGeneration += 1;
   coverRequestToken += 1;
+  artworkRequestToken += 1;
   transportArtRequestToken += 1;
   currentAlbum = null;
+  resetArtwork(null);
   if (player && previousTracks) player.selectAlbum(previousTracks);
   clearMediaSession();
   lastLiveKey = '';
@@ -1147,6 +1404,7 @@ function showCatalog({ message = null, focusAlbumId = null, restoreFocus = false
   backLink.hidden = true;
   resetAlbumToHidden();
   if (catalogList.children.length === 0 && albums.length > 0) buildCatalog(albums);
+  resetCatalogPreviews();
   setNotice(message ?? '');
   if (message) liveRegion.textContent = message;
   document.title = 'OusGroup';
@@ -1216,6 +1474,7 @@ function startExperience(entries) {
 
 function openAlbumFromCatalog(album, { push = true, focusHeading = true } = {}) {
   if (!album || bootstrapFailed()) return;
+  resetCatalogPreviews();
   if (view === 'catalog') catalogScrollY = window.scrollY;
   if (push) window.history.pushState({ album: album.id }, '', `?album=${encodeURIComponent(album.id)}`);
   enterAlbum(album, { focusHeading });
@@ -1515,6 +1774,7 @@ function initializeApplication() {
   playButton.addEventListener('click', () => player?.toggle());
   prevButton.addEventListener('click', () => player?.previous());
   nextButton.addEventListener('click', () => player?.next());
+  artworkToggle.addEventListener('click', toggleAlbumArtwork);
   retryButton.addEventListener('click', () => {
     if (bootstrapFailed()) return;
     if (view === 'album' && currentAlbum && player) player.retry();

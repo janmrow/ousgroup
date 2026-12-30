@@ -171,6 +171,19 @@ test('19-22 album.json preserves identity, artwork and all ten tracks (titles/du
       ['artwork/cover-640.webp', 640, 640],
     ],
   );
+  // Published back artwork (6853x4096 source capped at 1920): canonical src,
+  // exact standard dimensions, and a real Polish alt — not a placeholder,
+  // not the cover alt reused.
+  assert.equal(album.artwork.back.src, 'artwork/back.webp');
+  assert.equal(album.artwork.back.width, 1920);
+  assert.equal(album.artwork.back.height, 1148);
+  assert.equal(typeof album.artwork.back.alt, 'string');
+  assert.ok(album.artwork.back.alt.trim().length >= 24, 'back alt must be a substantive description');
+  assert.match(album.artwork.back.alt, /[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]/, 'back alt must be Polish text');
+  assert.notEqual(album.artwork.back.alt, album.artwork.cover.alt, 'back alt describes the back, not the cover');
+  assert.deepEqual(validatePublishedAlbumManifest(album), [], '19-22 manifest with back artwork validates cleanly');
+  const report = JSON.parse(readFileSync(resolve(SITE_ROOT, '..', 'reports', '19-22.json'), 'utf8'));
+  assert.deepEqual(report.artwork, album.artwork, 'reports/19-22.json artwork must match album.json artwork exactly');
   assert.equal(album.tracks.length, 10);
   for (const [index, expected] of EXPECTED_TRACKS.entries()) {
     const track = album.tracks[index];
@@ -260,11 +273,11 @@ test('every .m4a is a faststart MP4 container carrying an mp4a (AAC) sample entr
   }
 });
 
-test('migrated artwork files are exactly the cover set and their WebP dimensions match album.json', () => {
+test('migrated artwork files are exactly the cover set plus back.webp and their WebP dimensions match album.json', () => {
   const album = readJson('albums/19-22/album.json');
   const files = readdirSync(ARTWORK_DIR).sort();
-  assert.deepEqual(files, ['cover-128.webp', 'cover-320.webp', 'cover-640.webp', 'cover.webp']);
-  const entries = [album.artwork.cover, ...album.artwork.cover.variants];
+  assert.deepEqual(files, ['back.webp', 'cover-128.webp', 'cover-320.webp', 'cover-640.webp', 'cover.webp']);
+  const entries = [album.artwork.cover, ...album.artwork.cover.variants, album.artwork.back];
   for (const entry of entries) {
     const buffer = readFileSync(resolve(ALBUM_DIR, entry.src));
     assert.ok(buffer.length > 0, `${entry.src}: non-empty`);
@@ -312,6 +325,11 @@ test('boot markup carries the dynamic-catalog contract: hidden catalog/album vie
   // The native picker is replaced by the catalog: no picker markup at all.
   // The album view carries a real relative back link to the catalog.
   assert.doesNotMatch(html, /data-album-picker|data-album-select|id="album-select"/, 'picker markup removed');
+  assert.match(html, /<h1[^>]*>[\s\S]*?OusGroup[\s\S]*?<\/h1>/, 'catalog landing heading is the restrained OusGroup h1');
+  assert.match(html, /<h[2-6][^>]*>[\s\S]*?Dyskografia[\s\S]*?<\/h[2-6]>/, 'discography section heading present');
+  assert.ok(html.includes('data-cover-stage'), 'album artwork stage hook present');
+  assert.ok(html.includes('data-cover-back'), 'album back artwork hook present');
+  assert.ok(html.includes('data-artwork-toggle'), 'front/back artwork toggle hook present');
   assert.match(html, /data-back-link/, 'back link hook present');
   assert.match(html, /href="\.\/"[^>]*>Wszystkie albumy<\/a>/, 'back link href="./" with text "Wszystkie albumy"');
   for (const attr of [
@@ -338,6 +356,9 @@ test('boot markup carries the dynamic-catalog contract: hidden catalog/album vie
     'data-album-meta',
     'data-cover',
     'data-cover-fallback',
+    'data-cover-stage',
+    'data-cover-back',
+    'data-artwork-toggle',
   ]) {
     assert.ok(html.includes(attr), `index.html must contain ${attr}`);
   }
