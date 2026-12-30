@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=c92daba06599';
+import { createPlayer } from './player.js?v=945668a85d28';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -761,8 +761,8 @@ let artworkRequestToken = 0;
 let backState = 'idle';
 let wantBack = false;
 
-const ARTWORK_FRONT_LABEL = 'Pokaż tylną okładkę';
-const ARTWORK_BACK_LABEL = 'Pokaż przednią okładkę';
+const ARTWORK_FRONT_LABEL = 'Obróć na tylną okładkę';
+const ARTWORK_BACK_LABEL = 'Obróć na przednią okładkę';
 
 function setArtworkSide(side) {
   const showBack = side === 'back';
@@ -770,9 +770,11 @@ function setArtworkSide(side) {
   if (showBack) {
     coverImg.setAttribute('aria-hidden', 'true');
     coverBackImg.removeAttribute('aria-hidden');
+    coverFallback.setAttribute('aria-hidden', 'true');
   } else {
     coverImg.removeAttribute('aria-hidden');
     coverBackImg.setAttribute('aria-hidden', 'true');
+    coverFallback.removeAttribute('aria-hidden');
   }
   artworkToggle.setAttribute('aria-label', showBack ? ARTWORK_BACK_LABEL : ARTWORK_FRONT_LABEL);
 }

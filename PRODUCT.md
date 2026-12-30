@@ -85,7 +85,8 @@ then identify its artist, title, artwork and tracklist.
   or constructing media paths from it.
 - The album view starts on the front cover. When the manifest publishes
   `artwork.back`, a compact 44 px overlay button (`Obróć`, aria-label
-  `Pokaż tylną okładkę` / `Pokaż przednią okładką`) toggles front and back for
+  `Obróć na tylną okładkę` / `Obróć na przednią okładkę`, so the visible label
+  is part of the accessible name) toggles front and back for
   mouse, touch and keyboard (Enter/Space); the back is loaded only on first
   activation, crossfades within the stable front-proportioned stage using
   `object-fit: contain` so the complete artwork and proportions are preserved
@@ -226,7 +227,7 @@ then identify its artist, title, artwork and tracklist.
   (FFmpeg/ffprobe) performs full decode/True Peak/bitrate verification (finite
   positive measured bitrate with 280 kb/s upper safeguard, low-bitrate warnings
   only, explicit `null` true peak for measured digital silence). Current
-  published site tree is 61 files, 171,678,775 bytes (171.7 MB decimal; 21.5% of
+  published site tree is 61 files, 171,678,892 bytes (171.7 MB decimal; 21.5% of
   the 800 MB early-warning threshold and 17.2% of the 1 GB GitHub Pages
   published-site limit), well below the 50 MiB Git per-file warning, 100 MiB hard
   file limit and 100 GB/month soft bandwidth limit (bandwidth is not measurable

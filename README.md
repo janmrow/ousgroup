@@ -245,8 +245,9 @@ link.
   covers, direct album entry requests only that album's front cover, and a back
   cover is requested only when its catalog hover preview or album toggle is used.
 - In the album view, when `artwork.back` exists, a compact 44 px `Obróć` button
-  with Polish `aria-label` (`Pokaż tylną okładkę` / `Pokaż przednią okładkę`)
-  toggles front and back for mouse, touch and keyboard (Enter/Space); the back
+  with Polish `aria-label` (`Obróć na tylną okładkę` / `Obróć na przednią okładkę`,
+  containing the visible `Obróć` text) toggles front and back for mouse, touch
+  and keyboard (Enter/Space); the back
   loads on first activation and crossfades within the stable front-proportioned
   stage using `object-fit: contain`. A load failure keeps the front, container
   and playback usable; returning to the catalog or switching albums resets to
@@ -449,7 +450,7 @@ size from the actual `site/` tree (not Git history):
   computed from a directory; it is not approximated with a misleading local
   number. Repository history size is separate from published site size.
 
-Current published tree: 61 files, 171,678,775 bytes (171.7 MB decimal; 21.5% of
+Current published tree: 61 files, 171,678,892 bytes (171.7 MB decimal; 21.5% of
 the 800 MB warning threshold, 17.2% of the 1 GB limit). No Git LFS, CDN, external
 storage or history rewriting is used.
 
@@ -487,7 +488,7 @@ in CI with `npx playwright install --with-deps chromium webkit`.
   MIME/range/traversal and legacy-format isolation, and importer
   orchestration/rollback via fake subprocesses (orchestration evidence only —
   never claimed as proof of real AAC encoding).
-- Cypress E2E (79 tests in Electron/Chromium) plays real AAC audio and covers
+- Cypress E2E (81 tests in Electron/Chromium) plays real AAC audio and covers
   bootstrap hardening (HTTP/module/init failures, stale-release HTML/DOM
   mismatch, bounded request/body timeouts on a shared catalog deadline, invalid
   manifest JSON and retry recovery), alongside the existing full single-album
@@ -511,10 +512,12 @@ in CI with `npx playwright install --with-deps chromium webkit`.
   transport before any control click or scroll-into-view, plus catalog back
   hover preview (on-demand single request, stable box/proportions, leave
   restore, touch/keyboard/non-hover exclusion, failure fallback), album artwork
-  toggle (front initially, no entry back download, Polish labels, 44 px target,
+  toggle (front initially, no entry back download, Polish labels whose
+  accessible name includes the visible `Obróć` text, 44 px target,
   click/Enter/Space repeated toggling, playback/position/volume/Media Session
-  unchanged, failure fallback, no-back album, reset across navigation, stale
-  src clearing, 320px/landscape geometry and reduced-motion completion)), plus
+  unchanged, failure fallback and front-fallback assistive hiding, no-back
+  album, reset across navigation, stale src clearing and pending-load
+  cancellation, 320px/landscape geometry and reduced-motion completion)), plus
   an unstubbed real-catalog smoke that enumerates `site/catalog.json`
   dynamically, checks loaded front covers, captions/open affordance and
   unloaded-back expectations, exercises real back-artwork toggle on every

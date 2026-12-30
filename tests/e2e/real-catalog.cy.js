@@ -278,13 +278,13 @@ describe('real catalog smoke (unstubbed)', () => {
         cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
         cy.get('[data-artwork-toggle]')
           .should('be.visible')
-          .and('have.attr', 'aria-label', 'Pokaż tylną okładkę');
+          .and('have.attr', 'aria-label', 'Obróć na tylną okładkę');
         cy.get('[data-cover-back]').should(($img) => {
           expect($img.attr('src'), `${id}: album back has no src before toggle`).to.not.exist;
         });
         cy.get('[data-artwork-toggle]').click();
         cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'back');
-        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Pokaż przednią okładkę');
+        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na przednią okładkę');
         cy.get('[data-cover-back]').should(($img) => {
           const el = $img.get(0);
           expect(el.complete, `${id}: back complete after toggle`).to.eq(true);
@@ -294,7 +294,7 @@ describe('real catalog smoke (unstubbed)', () => {
         });
         cy.get('[data-artwork-toggle]').click();
         cy.get('[data-cover-stage]').should('have.attr', 'data-artwork-side', 'front');
-        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Pokaż tylną okładkę');
+        cy.get('[data-artwork-toggle]').should('have.attr', 'aria-label', 'Obróć na tylną okładkę');
       } else {
         cy.get('[data-artwork-toggle]').should('not.be.visible');
       }
