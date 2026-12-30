@@ -1,4 +1,4 @@
-import { createPlayer } from './player.js?v=945668a85d28';
+import { createPlayer } from './player.js?v=076a7ef2e009';
 
 const audio = document.querySelector('#audio');
 const albumView = document.querySelector('[data-album-view]');
@@ -17,6 +17,7 @@ const coverImg = document.querySelector('[data-cover]');
 const coverBackImg = document.querySelector('[data-cover-back]');
 const coverFallback = document.querySelector('[data-cover-fallback]');
 const artworkToggle = document.querySelector('[data-artwork-toggle]');
+const artworkToggleText = document.querySelector('[data-artwork-toggle-text]');
 const catalogCount = document.querySelector('[data-catalog-count]');
 const tracklist = document.querySelector('#tracklist');
 const creditsDetails = document.querySelector('[data-credits]');
@@ -67,6 +68,7 @@ const requiredElements = {
   coverBackImg,
   coverFallback,
   artworkToggle,
+  artworkToggleText,
   tracklist,
   creditsDetails,
   creditsList,
@@ -763,6 +765,11 @@ let wantBack = false;
 
 const ARTWORK_FRONT_LABEL = 'Obróć na tylną okładkę';
 const ARTWORK_BACK_LABEL = 'Obróć na przednią okładkę';
+const ARTWORK_LOADING_LABEL = 'Wczytuję tylną okładkę';
+const ARTWORK_RETRY_LABEL = 'Nie udało się wczytać tylnej okładki. Ponów';
+const ARTWORK_PENDING_MESSAGE = 'Wczytywanie tylnej okładki…';
+const ARTWORK_CANCELLED_MESSAGE = 'Anulowano wczytywanie tylnej okładki.';
+const ARTWORK_FAILED_MESSAGE = 'Nie udało się wczytać tylnej okładki. Spróbuj ponownie.';
 
 function setArtworkSide(side) {
   const showBack = side === 'back';
@@ -776,7 +783,26 @@ function setArtworkSide(side) {
     coverBackImg.setAttribute('aria-hidden', 'true');
     coverFallback.removeAttribute('aria-hidden');
   }
-  artworkToggle.setAttribute('aria-label', showBack ? ARTWORK_BACK_LABEL : ARTWORK_FRONT_LABEL);
+}
+
+function setArtworkControl(state) {
+  artworkToggle.dataset.state = state;
+  if (state === 'loading') {
+    artworkToggle.setAttribute('aria-busy', 'true');
+    artworkToggleText.textContent = 'Wczytuję';
+    artworkToggle.setAttribute('aria-label', ARTWORK_LOADING_LABEL);
+  } else if (state === 'retry') {
+    artworkToggle.removeAttribute('aria-busy');
+    artworkToggleText.textContent = 'Ponów';
+    artworkToggle.setAttribute('aria-label', ARTWORK_RETRY_LABEL);
+  } else {
+    artworkToggle.removeAttribute('aria-busy');
+    artworkToggleText.textContent = 'Obróć';
+    artworkToggle.setAttribute(
+      'aria-label',
+      state === 'back' ? ARTWORK_BACK_LABEL : ARTWORK_FRONT_LABEL,
+    );
+  }
 }
 
 function resetArtwork(album = null) {
@@ -790,10 +816,10 @@ function resetArtwork(album = null) {
   coverBackImg.removeAttribute('width');
   coverBackImg.removeAttribute('height');
   setArtworkSide('front');
+  setArtworkControl('front');
   const back = album?.artwork.back;
   artworkToggle.hidden = !back;
   artworkToggle.disabled = false;
-  artworkToggle.removeAttribute('aria-busy');
   if (back) {
     coverBackImg.width = back.width;
     coverBackImg.height = back.height;
@@ -805,23 +831,32 @@ function requestAlbumBackArtwork(back) {
   if (backState === 'loading' || backState === 'loaded') return;
   backState = 'loading';
   const token = artworkRequestToken;
-  artworkToggle.setAttribute('aria-busy', 'true');
+  setArtworkControl('loading');
+  liveRegion.textContent = ARTWORK_PENDING_MESSAGE;
   coverBackImg.onload = () => {
     if (token !== artworkRequestToken) return;
     backState = 'loaded';
-    artworkToggle.removeAttribute('aria-busy');
     if (wantBack) {
       setArtworkSide('back');
+      setArtworkControl('back');
       liveRegion.textContent = 'Wyświetlono tylną okładkę.';
+    } else {
+      setArtworkSide('front');
+      setArtworkControl('front');
     }
   };
   coverBackImg.onerror = () => {
     if (token !== artworkRequestToken) return;
     backState = 'error';
+    if (!wantBack) {
+      setArtworkSide('front');
+      setArtworkControl('front');
+      return;
+    }
     wantBack = false;
-    artworkToggle.removeAttribute('aria-busy');
     setArtworkSide('front');
-    liveRegion.textContent = 'Nie udało się wczytać tylnej okładki.';
+    setArtworkControl('retry');
+    liveRegion.textContent = ARTWORK_FAILED_MESSAGE;
   };
   coverBackImg.removeAttribute('src');
   coverBackImg.src = back.url;
@@ -832,21 +867,25 @@ function toggleAlbumArtwork() {
   if (coverStage.dataset.artworkSide === 'back') {
     wantBack = false;
     setArtworkSide('front');
+    setArtworkControl('front');
     liveRegion.textContent = 'Wyświetlono przednią okładkę.';
     return;
   }
   if (backState === 'loading') {
     wantBack = !wantBack;
-    if (wantBack) artworkToggle.setAttribute('aria-busy', 'true');
-    else {
-      artworkToggle.removeAttribute('aria-busy');
-      liveRegion.textContent = 'Wyświetlono przednią okładkę.';
+    if (wantBack) {
+      setArtworkControl('loading');
+      liveRegion.textContent = ARTWORK_PENDING_MESSAGE;
+    } else {
+      setArtworkControl('front');
+      liveRegion.textContent = ARTWORK_CANCELLED_MESSAGE;
     }
     return;
   }
   if (backState === 'loaded') {
     wantBack = true;
     setArtworkSide('back');
+    setArtworkControl('back');
     liveRegion.textContent = 'Wyświetlono tylną okładkę.';
     return;
   }

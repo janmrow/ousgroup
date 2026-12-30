@@ -500,6 +500,15 @@ button {
   transform: scale(0.97);
 }
 
+.artwork-toggle[data-state="loading"] {
+  cursor: progress;
+}
+
+.artwork-toggle[data-state="retry"] {
+  border-color: var(--error);
+  color: var(--error);
+}
+
 .artwork-toggle svg {
   display: block;
   flex: 0 0 auto;
@@ -1055,6 +1064,15 @@ input[type="range"]:focus-visible {
 
   .cover {
     margin-top: 0.25rem;
+  }
+}
+
+@media (max-height: 32rem) and (min-width: 30rem) {
+  /* Leave the 120px-floor artwork unobscured; the absolute position keeps the
+     vertical clearance unchanged. */
+  .artwork-toggle {
+    left: calc(100% + 0.5rem);
+    right: auto;
   }
 }
 
